@@ -1,0 +1,55 @@
+@import url("https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap");
+
+body {
+  font-family: "Poppins", sans-serif;
+}
+
+
+/* Sidebar Start */
+
+.ant-menu-dark .ant-menu-item-selected {
+  background-color: var(--background-color) !important;
+  color: var(--tertiary-text-color) !important;
+}
+
+.ant-menu-item-selected a {
+  color: var(--tertiary-text-color) !important;
+}
+
+.ant-menu-item:hover {
+  background-color: var(
+    --secondary-text-color
+  ) !important; /* Optional: Change hover color */
+  color: var(--tertiary-text-color) !important;
+}
+
+/* Sidebar End */
+
+/* Alert Start */
+/* Override Ant Design success alert to match theme */
+.custom-success-alert .ant-alert-message {
+  color: #009591 !important;
+  font-weight: 600;
+}
+
+.custom-success-alert .ant-alert-icon {
+  color: #009591 !important;
+}
+
+/* If you want to apply to all success alerts globally: */
+.ant-alert-success {
+  background: #E6F7F6 !important;
+  border: 1px solid #009591 !important;
+}
+
+.ant-alert-success .ant-alert-message {
+  color: #009591 !important;
+}
+
+.ant-alert-success .ant-alert-icon {
+  color: #009591 !important;
+}
+/* Alert End */
+
+
+

@@ -1,0 +1,86 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 
+:root {
+  --primary-color: #009591;
+  --secondary-color: #A6DAD8;
+  --tertiary-color: #007C7B;
+  --background-color: #FFFFFF;
+
+  --primary-text-color: #FFFFFF;
+  --secondary-text-color: #009591;
+  --tertiary-text-color: #004F4E;
+} */
+
+:root {
+  --primary-color: 0 149 145;
+  --secondary-color: 166 218 216;
+  --tertiary-color: 0 124 123;
+  --background-color: 255 255 255;
+
+  --primary-text-color: 255 255 255;
+  --secondary-text-color: 0 149 145;
+  --tertiary-text-color: 0 79 78;
+}
+
+
+
+* {
+  font-family: 'Poppins', sans-serif !important; /* Apply to all elements */
+}
+
+body {
+  font-family: 'Poppins', sans-serif; /* Fallback for the body */
+}
+
+
+/* Scrollbar */
+/* Custom scrollbar for webkit browsers (Chrome, Safari, etc.) */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 12px; /* Custom height for horizontal scrollbar */
+}
+
+::-webkit-scrollbar-track {
+  background: #f1f1f1;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: rgb(var(--primary-color));
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(var(--secondary-color));
+}
+
+/* For Firefox */
+.scrollable-container {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--primary-color)) #f1f1f1;
+}
+
+/* Scrollbar End */
+
+
+/* Override Ant Design Menu selected item styles - Both states */
+.ant-menu-item {
+  color: rgb(var(--primary-text-color)) !important;
+}
+.ant-menu-dark.ant-menu-inline .ant-menu-item-selected,
+.ant-menu-dark.ant-menu-inline-collapsed .ant-menu-item-selected {
+background-color: rgb(var(--primary-text-color)) !important;
+  color: rgb(var(--primary-color)) !important;
+}
+
+.ant-menu-dark.ant-menu-inline .ant-menu-item-selected .anticon,
+.ant-menu-dark.ant-menu-inline-collapsed .ant-menu-item-selected .anticon {
+  color: rgb(var(--primary-color)) !important;
+}
+
+.ant-menu-dark.ant-menu-inline .ant-menu-item-selected::after,
+.ant-menu-dark.ant-menu-inline-collapsed .ant-menu-item-selected::after {
+  border-right-color: rgb(var(--primary-color)) !important;
+}
