@@ -9,6 +9,7 @@ function App() {
   const colorsTheme = useSelector(selectorOfColorTheme);
   
   const setColorOnDoc = (colors) => {
+    if (!colors) return;
     const root = document.documentElement;
     Object.entries(colors).forEach(([key, value]) => {
       root.style.setProperty(`--${key}-color`, value);
@@ -16,7 +17,9 @@ function App() {
   };
 
   useEffect(()=>{
-    setColorOnDoc(colorsTheme);
+    if (colorsTheme) {
+      setColorOnDoc(colorsTheme);
+    }
   }, [colorsTheme])
 
   return (
