@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { getUser } from "../slices/userSlice";
 import ROUTES from "./ROUTE_CONSTATNT";
 import SignIn from "../Pages/Login";
+import NotFoundPage from "../Pages/NotFoundPage";
 
 
 const AllRoutes = () => {
@@ -14,7 +15,7 @@ const AllRoutes = () => {
 
   useEffect(() => {
     console.log(user, "userrrr:acnajncsjcn");
-    if(!user && location?.pathname !== "/login"){
+    if (!user && location?.pathname !== "/login") {
       navigate("/login");
     }
   }, []);
@@ -23,9 +24,9 @@ const AllRoutes = () => {
     <Routes>
       <Route index path={`/login`} element={<SignIn />} />
       {user && ROUTES?.map(({ path, Component, allowedRoles, }, index) => {
-        if(allowedRoles.includes(user?.role)){
-          return(
-            <Route key={path+index} path={path} element={
+        if (allowedRoles.includes(user?.role)) {
+          return (
+            <Route key={path + index} path={path} element={
               <ProtectedRoute isLoggedIn={!!user}>
                 <Component />
               </ProtectedRoute>
@@ -35,6 +36,7 @@ const AllRoutes = () => {
         return null;
       }
       )}
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
   )
 }
