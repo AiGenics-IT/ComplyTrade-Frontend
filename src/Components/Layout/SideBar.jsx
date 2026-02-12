@@ -25,7 +25,8 @@ import {
 
 import { getUser, setUser } from "../../slices/userSlice";
 import { ADMIN_ROLE, USER_ROLE } from "../../utils/roles";
-import ComplyTradeLogo from "../../assets/comply_trade.svg";
+// import ComplyTradeLogo from "../../assets/comply_trade.svg";
+import ComplyTradeLogo from "../../utils/ComplyTradeLogo";
 
 const { Sider } = Layout;
 
@@ -128,10 +129,19 @@ const Sidebar = ({ collapsed, toggleSidebar }) => {
                 ) : (
                     <>
                         {/* logo */}
-                        <img
+                        {/* <img
                             src={ComplyTradeLogo}
                             alt="Comply Trade"
                             style={{ height: 36, width: "auto", display: "block" }}
+                        /> */}
+                        <ComplyTradeLogo
+                            primaryColor="rgb(var(--primary-text-color))"
+                            polygonFill="rgb(var(--tertiary-color))"
+                            tertiaryColor="rgb(var(--primary-text-color))"
+                            tertiaryTextColor="rgb(var(--primary-text-color))"
+                            checkBg="rgb(var(--tertiary-color))"
+                            checkStroke="rgb(var(--primary-text-color))"
+                            polygonOpacity={0.88}
                         />
                         {/* fold button on the right */}
                         <Button

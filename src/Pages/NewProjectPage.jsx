@@ -114,7 +114,7 @@ const CreateNewProject = () => {
 
         try {
             const response = await fetch(
-                `${API_BASE}/api/upload?ocr_backend=${OCR_ENGINE}&force_ocr=false`,
+                `${API_BASE}/api/upload`,
                 {
                     method: 'POST',
                     body: formData,
@@ -467,14 +467,14 @@ const CreateNewProject = () => {
                 open={showHowItWorks}
                 onCancel={() => setShowHowItWorks(false)}
                 footer={[
-                    <Button
-                        key="close"
-                        type="primary"
-                        onClick={() => setShowHowItWorks(false)}
-                        className="bg-primary border-primary hover:bg-primary/90"
-                    >
-                        Got It
-                    </Button>,
+                    <div key={'button-modal-8787'} className='flex justify-end'>
+                        <MyButton
+                            key="close"
+                            onClick={() => setShowHowItWorks(false)}
+                        >
+                            Got It
+                        </MyButton>,
+                    </div>
                 ]}
                 width={600}
             >

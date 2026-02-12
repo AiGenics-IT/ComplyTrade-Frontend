@@ -4,7 +4,8 @@ import { useNavigate } from "react-router-dom";
 import { Form, Input, Spin, message } from "antd";
 import { getUser, setUser, } from "../slices/userSlice";
 import Button from "../Components/Button/MyButton";
-import ComplyTradeLogo from '../assets/comply_trade.svg'
+// import ComplyTradeLogo from '../assets/comply_trade.svg'
+import ComplyTradeLogo from '../utils/ComplyTradeLogo';
 import sideImage1 from '../assets/login-1.avif'
 import sideImage2 from '../assets/login-3.png'
 import { ADMIN_ROLE, USER_ROLE } from "../utils/roles";
@@ -60,7 +61,8 @@ const SignIn = () => {
         <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
           <div className="bg-background py-8 px-4 shadow-2xl border border-primary sm:rounded-lg sm:px-10">
             <div className="flex justify-center mb-5">
-              <img src={ComplyTradeLogo} />
+              {/* <img src={ComplyTradeLogo} /> */}
+              <ComplyTradeLogo borderOpacity={0.55} />
             </div>
             <Form validateMessages={validateMessages} onFinish={onSubmit}>
               <div>
