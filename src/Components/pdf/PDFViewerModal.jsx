@@ -9,6 +9,7 @@ import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 
+pdfjs.GlobalWorkerOptions.workerSrc = "/assets/pdf.worker.min.js";
 // Configure PDF.js worker
 // pdfjs.GlobalWorkerOptions.workerSrc = new URL(
     //     'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -16,10 +17,10 @@ import 'react-pdf/dist/Page/TextLayer.css';
     // ).toString();
     
 
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-    'pdfjs-dist/build/pdf.worker.min.mjs',
-        import.meta.url,
-    ).toString();
+    // pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+    // 'pdfjs-dist/build/pdf.worker.min.mjs',
+    //     import.meta.url,
+    // ).toString();
 
 
     // In-memory cache for PDF files
