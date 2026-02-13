@@ -5,11 +5,13 @@ import { Document, Page, pdfjs } from 'react-pdf';
 // import pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs";
 // import pdfWorker from "pdfjs-dist/build/pdf.worker.min.js?url";
 
-
+import pdfWorker from 'pdfjs-dist/build/pdf.worker.entry';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 
-pdfjs.GlobalWorkerOptions.workerSrc = "/assets/pdf.worker.min.js";
+
+pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker;
+// pdfjs.GlobalWorkerOptions.workerSrc = "/assets/pdf.worker.min.js";
 // Configure PDF.js worker
 // pdfjs.GlobalWorkerOptions.workerSrc = new URL(
     //     'pdfjs-dist/build/pdf.worker.min.mjs',
