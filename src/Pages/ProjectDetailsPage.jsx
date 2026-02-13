@@ -232,8 +232,8 @@ const ProjectDetailsPage = () => {
         }
         // Filter documents array by category
         return (results.documents || []).filter(doc => {
-            if (categoryKey === 'unclassified') {
-                return doc.category === 'unclassified' || doc.category === 'unidentified';
+            if (categoryKey === 'unclassified' || categoryKey === 'alien_doc') {
+                return doc.category === 'unclassified' || doc.category === 'unidentified' || doc.category === 'alien_doc'
             }
             return doc.category === categoryKey;
         });
@@ -313,9 +313,16 @@ const ProjectDetailsPage = () => {
                 <div className="bg-gradient-to-r from-primary to-primary/80 -mx-6 -mt-6 px-6 py-4 mb-4">
                     <div className="flex justify-between items-start">
                         <div>
-                            <Tag style={{ background: 'rgb(var(--primary-text-color))' }} className="text-primary font-semibold mb-2">
-                                {data.document_type || doc.object_type}
-                            </Tag>
+                            <div className="flex items-center gap-2 mb-2 flex-wrap">
+                                <Tag style={{ background: 'rgb(var(--primary-text-color))' }} className="text-primary font-semibold">
+                                    {data.document_type || doc.object_type}
+                                </Tag>
+                                {doc.copy_status && doc.copy_status !== 'unknown' && (
+                                    <Tag color={doc.copy_status === 'copy' ? 'orange' : 'green'} className="text-xs">
+                                        {doc.copy_status === 'copy' ? 'Copy' : 'Original'}
+                                    </Tag>
+                                )}
+                            </div>
                             <Title level={4} className="!text-textPrimary !mb-1">
                                 LC: {data.DC_Number || 'N/A'}
                             </Title>
@@ -426,9 +433,16 @@ const ProjectDetailsPage = () => {
                 <div className="bg-gradient-to-r from-primary to-primary/80 -mx-6 -mt-6 px-6 py-4 mb-4">
                     <div className="flex justify-between items-start">
                         <div>
-                            <Tag style={{ background: 'rgb(var(--primary-text-color))' }} className="text-primary font-semibold mb-2">
-                                {data.document_type || doc.object_type}
-                            </Tag>
+                            <div className="flex items-center gap-2 mb-2 flex-wrap">
+                                <Tag style={{ background: 'rgb(var(--primary-text-color))' }} className="text-primary font-semibold">
+                                    {data.document_type || doc.object_type}
+                                </Tag>
+                                {doc.copy_status && doc.copy_status !== 'unknown' && (
+                                    <Tag color={doc.copy_status === 'copy' ? 'orange' : 'green'} className="text-xs">
+                                        {doc.copy_status === 'copy' ? 'Copy' : 'Original'}
+                                    </Tag>
+                                )}
+                            </div>
                             <Title level={4} className="!text-textPrimary !mb-1">
                                 Amendment #{data.Amendment_Number || 'N/A'}
                             </Title>
@@ -540,6 +554,11 @@ const ProjectDetailsPage = () => {
                             </Tag>
                             <Text className="text-xs text-gray-500">Page: {doc.page_reference}</Text>
                             <Text className="text-xs text-gray-500">• {doc.page_count} page(s)</Text>
+                            {doc.copy_status && (
+                                <Tag color={doc.copy_status === 'copy' ? 'orange' : 'green'} className="text-xs">
+                                    {doc.copy_status === 'copy' ? 'Copy' : 'Original'}
+                                </Tag>
+                            )}
                             {doc.has_stamps && (
                                 <Tooltip title={doc.stamp_details}>
                                     <Tag color="gold" className="text-xs cursor-pointer">Stamped</Tag>
@@ -585,11 +604,16 @@ const ProjectDetailsPage = () => {
             >
                 <div className="flex justify-between items-start">
                     <div className="flex-1">
-                        <div className="flex items-center gap-2 mb-2">
+                        <div className="flex items-center gap-2 mb-2 flex-wrap">
                             <Tag style={{ background: '#E5E7EB', color: '#4B5563' }} className="border-gray-300">
                                 {doc.object_type || 'Unclassified'}
                             </Tag>
                             <Text className="text-xs text-gray-500">Page: {doc.page_reference}</Text>
+                            {doc.copy_status && (
+                                <Tag color={doc.copy_status === 'copy' ? 'orange' : 'green'} className="text-xs">
+                                    {doc.copy_status === 'copy' ? 'Copy' : 'Original'}
+                                </Tag>
+                            )}
                         </div>
                         <Text className="text-sm text-gray-600 mb-2 block">
                             Source: {doc.source_file}

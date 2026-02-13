@@ -95,8 +95,7 @@ const AnalyticsStats = ({ data, loading, error }) => {
             </Row>
 
             {/* Secondary row: Job status + Verifications + Averages */}
-            <Row gutter={[16, 16]}>
-                {/* Job Status Breakdown */}
+            {/* <Row gutter={[16, 16]}>
                 <Col xs={24} md={8}>
                     <Card bordered={false} className="rounded-xl shadow-sm h-full">
                         <h3 className="text-sm font-semibold text-textTertiary mb-3 flex items-center gap-2">
@@ -111,7 +110,6 @@ const AnalyticsStats = ({ data, loading, error }) => {
                     </Card>
                 </Col>
 
-                {/* Verifications + Recent */}
                 <Col xs={24} md={8}>
                     <Card bordered={false} className="rounded-xl shadow-sm h-full">
                         <h3 className="text-sm font-semibold text-textTertiary mb-3 flex items-center gap-2">
@@ -126,7 +124,6 @@ const AnalyticsStats = ({ data, loading, error }) => {
                     </Card>
                 </Col>
 
-                {/* Averages */}
                 <Col xs={24} md={8}>
                     <Card bordered={false} className="rounded-xl shadow-sm h-full">
                         <h3 className="text-sm font-semibold text-textTertiary mb-3 flex items-center gap-2">
@@ -141,10 +138,10 @@ const AnalyticsStats = ({ data, loading, error }) => {
                         </div>
                     </Card>
                 </Col>
-            </Row>
+            </Row> */}
 
             {/* Documents by Type - Collapsible */}
-            {data.documents_by_type && Object.keys(data.documents_by_type).length > 0 && (
+            {/* {data.documents_by_type && Object.keys(data.documents_by_type).length > 0 && (
                 <Card bordered={false} className="rounded-xl shadow-sm" bodyStyle={{ padding: 0 }}>
                     <div
                         className="flex items-center justify-between px-6 py-4 cursor-pointer select-none hover:bg-gray-50 transition-colors duration-200 rounded-xl"
@@ -192,7 +189,7 @@ const AnalyticsStats = ({ data, loading, error }) => {
                         </div>
                     </div>
                 </Card>
-            )}
+            )} */}
         </div>
     );
 };

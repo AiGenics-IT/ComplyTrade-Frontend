@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Table, Tag, Space, Badge, Button, Spin, Card } from 'antd';
+import { Table, Tag, Space, Badge, Button, Spin, Card, Tooltip, message } from 'antd';
 import {
     EyeOutlined,
     DeleteOutlined,
@@ -8,6 +8,7 @@ import {
     ClockCircleOutlined,
     CloseCircleOutlined,
     WarningOutlined,
+    CopyOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { PROJECTS_PATH } from '../../routes/ROUTE_CONSTATNT';
@@ -43,7 +44,21 @@ const columns = (navigate, onDelete) => [
         dataIndex: 'job_id',
         key: 'job_id',
         render: (id) => (
-            <code className="bg-gray-100 px-1.5 py-0.5 rounded text-xs">{id?.slice(0, 8)}</code>
+            <div className="flex items-center gap-1.5">
+                <Tooltip title={id}>
+                    <code className="bg-gray-100 px-1.5 py-0.5 rounded text-xs">
+                        {id?.slice(0, 8)}...
+                    </code>
+                </Tooltip>
+                <CopyOutlined
+                    className="text-xs text-gray-400 hover:text-primary cursor-pointer transition-colors"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        navigator.clipboard.writeText(id);
+                        message.success('Job ID copied');
+                    }}
+                />
+            </div>
         ),
     },
     {
@@ -74,33 +89,33 @@ const columns = (navigate, onDelete) => [
         title: 'Pages',
         dataIndex: 'total_pages',
         key: 'total_pages',
-        sorter: (a, b) => a.total_pages - b.total_pages,
+        // sorter: (a, b) => a.total_pages - b.total_pages,
         render: (num) => <Badge count={num} showZero style={{ background: 'rgb(var(--primary-color))' }} />,
     },
     {
         title: 'LCs',
         dataIndex: 'lcs_found',
         key: 'lcs_found',
-        sorter: (a, b) => a.lcs_found - b.lcs_found,
+        // sorter: (a, b) => a.lcs_found - b.lcs_found,
     },
     {
         title: 'Amendments',
         dataIndex: 'amendments_found',
         key: 'amendments_found',
-        sorter: (a, b) => a.amendments_found - b.amendments_found,
+        // sorter: (a, b) => a.amendments_found - b.amendments_found,
     },
     {
         title: 'Docs',
         dataIndex: 'supporting_docs',
         key: 'supporting_docs',
-        sorter: (a, b) => a.supporting_docs - b.supporting_docs,
+        // sorter: (a, b) => a.supporting_docs - b.supporting_docs,
     },
     {
         title: 'Created',
         dataIndex: 'created_at',
         key: 'created_at',
-        sorter: (a, b) => new Date(a.created_at) - new Date(b.created_at),
-        defaultSortOrder: 'descend',
+        // sorter: (a, b) => new Date(a.created_at) - new Date(b.created_at),
+        // defaultSortOrder: 'descend',
         render: (date) => {
             if (!date) return '—';
             const d = new Date(date);
