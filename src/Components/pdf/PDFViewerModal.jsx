@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Modal, Button, Space, Alert, Spin, Tag } from 'antd';
 import { DownloadOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Document, Page, pdfjs } from 'react-pdf';
-import pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs";
+// import pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs";
+import * as pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs";
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 
