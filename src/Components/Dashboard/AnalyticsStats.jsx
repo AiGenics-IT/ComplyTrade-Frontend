@@ -50,7 +50,7 @@ const MiniStat = ({ icon: Icon, label, value, accent = 'primary' }) => {
 
 const DOC_TYPES_KEY = 'analytics_doc_types_open';
 
-const AnalyticsStats = ({ data, loading, error }) => {
+const AnalyticsStats = ({ data={}, loading, error }) => {
     const [docTypesOpen, setDocTypesOpen] = useState(() => {
         const stored = localStorage.getItem(DOC_TYPES_KEY);
         return stored === null ? false : stored === 'true';
@@ -64,23 +64,23 @@ const AnalyticsStats = ({ data, loading, error }) => {
         );
     }
 
-    if (error) {
-        return (
-            <Card className="rounded-xl shadow-sm mb-6">
-                <div className="text-center py-6 text-red-500">Failed to load analytics: {error}</div>
-            </Card>
-        );
-    }
+    // if (error) {
+    //     return (
+    //         <Card className="rounded-xl shadow-sm mb-6">
+    //             <div className="text-center py-6 text-red-500">Failed to load analytics: {error}</div>
+    //         </Card>
+    //     );
+    // }
 
-    if (!data) return null;
+    // if (!data) return null;
 
     const primaryStats = [
-        { icon: ProjectOutlined, label: 'Total Jobs', value: data.total_jobs, accent: 'primary' },
-        { icon: FileSearchOutlined, label: 'LCs Found', value: data.total_lcs_found, accent: 'primary' },
-        { icon: FileTextOutlined, label: 'Pages Processed', value: data.total_pages_processed, accent: 'primary' },
-        { icon: FileDoneOutlined, label: 'Documents Identified', value: data.total_documents_identified, accent: 'primary' },
-        { icon: SwapOutlined, label: 'Amendments Found', value: data.total_amendments_found, accent: 'primary' },
-        { icon: CloudUploadOutlined, label: 'Files Processed', value: data.total_files_processed, accent: 'primary' },
+        { icon: ProjectOutlined, label: 'Total Jobs', value: (data?.total_jobs || 0), accent: 'primary' },
+        { icon: FileSearchOutlined, label: 'LCs Found', value: (data?.total_lcs_found || 0), accent: 'primary' },
+        { icon: FileTextOutlined, label: 'Pages Processed', value: (data?.total_pages_processed || 0), accent: 'primary' },
+        { icon: FileDoneOutlined, label: 'Documents Identified', value: (data?.total_documents_identified || 0), accent: 'primary' },
+        { icon: SwapOutlined, label: 'Amendments Found', value: (data?.total_amendments_found || 0), accent: 'primary' },
+        { icon: CloudUploadOutlined, label: 'Files Processed', value: (data?.total_files_processed || 0), accent: 'primary' },
     ];
 
     return (
