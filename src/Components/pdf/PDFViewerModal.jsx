@@ -1,19 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { Modal, Button, Space, Alert, Spin, Tag } from 'antd';
+import { Modal, Button, Space, Alert, Spin } from 'antd';
 import { DownloadOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Document, Page, pdfjs } from 'react-pdf';
-// import pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs";
-// import pdfWorker from "pdfjs-dist/build/pdf.worker.min.js?url";
+import workerSrc from 'pdfjs-dist/build/pdf.worker.entry';
 
-import pdfWorker from 'pdfjs-dist/build/pdf.worker.entry';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 
-
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/build/pdf.worker.entry.js',
-  import.meta.url
-).toString();
+// ✅ Correct worker setup
+pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
 
 // pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker;
 // pdfjs.GlobalWorkerOptions.workerSrc = "/assets/pdf.worker.min.js";
