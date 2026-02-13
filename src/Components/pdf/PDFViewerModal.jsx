@@ -10,7 +10,12 @@ import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 
 
-pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker;
+pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+  'pdfjs-dist/build/pdf.worker.entry.js',
+  import.meta.url
+).toString();
+
+// pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker;
 // pdfjs.GlobalWorkerOptions.workerSrc = "/assets/pdf.worker.min.js";
 // Configure PDF.js worker
 // pdfjs.GlobalWorkerOptions.workerSrc = new URL(
