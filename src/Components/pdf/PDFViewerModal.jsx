@@ -3,7 +3,7 @@ import { Modal, Button, Space, Alert, Spin, Tag } from 'antd';
 import { DownloadOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Document, Page, pdfjs } from 'react-pdf';
 // import pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs";
-import pdfWorker from "pdfjs-dist/build/pdf.worker.min.js?url";
+// import pdfWorker from "pdfjs-dist/build/pdf.worker.min.js?url";
 
 
 import 'react-pdf/dist/Page/AnnotationLayer.css';
@@ -15,9 +15,14 @@ import 'react-pdf/dist/Page/TextLayer.css';
     //     import.meta.url,
     // ).toString();
     
-pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker;
 
-// In-memory cache for PDF files
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+    'pdfjs-dist/build/pdf.worker.min.mjs',
+        import.meta.url,
+    ).toString();
+
+
+    // In-memory cache for PDF files
 const pdfCache = new Map();
 
 const PDFViewerModal = ({ visible, onClose, document: doc, jobId }) => {
