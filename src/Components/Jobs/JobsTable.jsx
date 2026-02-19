@@ -154,34 +154,42 @@ const columns = (navigate, onDelete) => [
     },
 ];
 
-const JobsTable = ({ limit, title = 'Recent Jobs', showCard = true, onDelete }) => {
+const JobsTable = ({ limit, title = 'Recent Jobs', showCard = true, onDelete, data }) => {
     const navigate = useNavigate();
-    const [jobs, setJobs] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const [internalJobs, setInternalJobs] = useState([]);
+    const [internalLoading, setInternalLoading] = useState(true);
+
+    const useExternalData = data !== undefined && data !== null;
 
     useEffect(() => {
+        if (data !== undefined && data !== null) return;
         const fetchJobs = async () => {
             try {
-                setLoading(true);
+                setInternalLoading(true);
                 const res = await fetch(`${API_BASE}/api/jobs`);
                 if (!res.ok) throw new Error('Failed to fetch jobs');
                 const json = await res.json();
                 const mapped = (json.jobs || []).map((job) => ({ ...job, key: job.job_id }));
-                setJobs(limit ? mapped.slice(0, limit) : mapped);
+                setInternalJobs(limit ? mapped.slice(0, limit) : mapped);
             } catch {
-                setJobs([]);
+                setInternalJobs([]);
             } finally {
-                setLoading(false);
+                setInternalLoading(false);
             }
         };
         fetchJobs();
-    }, [limit]);
+    }, [limit, data]);
+
+    const jobs = useExternalData
+        ? data.map((job) => ({ ...job, key: job.job_id }))
+        : internalJobs;
+    const isLoading = useExternalData ? false : internalLoading;
 
     const table = (
         <Table
             columns={columns(navigate, onDelete)}
             dataSource={jobs}
-            loading={loading}
+            loading={isLoading}
             pagination={limit ? false : {
                 pageSize: 10,
                 showSizeChanger: true,

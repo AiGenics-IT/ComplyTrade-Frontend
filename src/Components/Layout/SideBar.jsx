@@ -11,6 +11,8 @@ import {
     CustomerServiceOutlined,
     DashboardOutlined,
     FundProjectionScreenOutlined,
+    SafetyCertificateOutlined,
+    TeamOutlined,
 } from "@ant-design/icons";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSelector, useDispatch } from "react-redux";
@@ -21,6 +23,8 @@ import {
     SUPPORT_AND_HELP_PATH,
     SYSTEM_SETTING_PATH,
     THEME_PATH,
+    COMPLIANCE_RULES_PATH,
+    USER_MANAGEMENT_PATH,
 } from "../../routes/ROUTE_CONSTATNT";
 
 import { getUser, setUser } from "../../slices/userSlice";
@@ -48,6 +52,18 @@ const MENU_ITEMS = [
     Icon: FundProjectionScreenOutlined,
     title: "Create Projects",
     visible: [ADMIN_ROLE, USER_ROLE],
+  },
+  {
+    key: COMPLIANCE_RULES_PATH,
+    Icon: SafetyCertificateOutlined,
+    title: "Compliance Rules",
+    visible: [ADMIN_ROLE, USER_ROLE],
+  },
+  {
+    key: USER_MANAGEMENT_PATH,
+    Icon: TeamOutlined,
+    title: "User Management",
+    visible: [ADMIN_ROLE],
   },
   {
     key: SYSTEM_SETTING_PATH,

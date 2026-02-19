@@ -21,7 +21,7 @@ const StatCard = ({ icon: Icon, label, value, accent = 'primary' }) => {
     const iconBgClass = `bg-${accent}`;
 
     return (
-        <Card bordered={false} className="rounded-xl shadow-sm hover:shadow-md transition-shadow duration-300">
+        <Card bordered={false} className="rounded-xl shadow-sm hover:shadow-md transition-shadow duration-300 h-full">
             <div className="flex items-center gap-4">
                 <div className={`flex justify-center items-center w-12 h-12 rounded-lg ${iconBgClass}`}>
                     <Icon className="text-xl !text-textPrimary" />

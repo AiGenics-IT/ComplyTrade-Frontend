@@ -15,6 +15,10 @@ import {
     Popover,
     Badge,
     Tooltip,
+    Upload,
+    Progress,
+    Modal,
+    message,
 } from 'antd';
 import {
     FileTextOutlined,
@@ -57,10 +61,16 @@ import {
     CopyOutlined,
     FileSyncOutlined,
     BookOutlined,
+    SearchOutlined,
+    CloudUploadOutlined,
+    InboxOutlined as InboxUploadOutlined,
+    LoadingOutlined,
+    DeleteOutlined,
 } from '@ant-design/icons';
 import { useParams, useNavigate } from 'react-router-dom';
 import PDFViewerModal from '../Components/pdf/PDFViewerModal';
 import MyButton from '../Components/Button/MyButton';
+import MyInput from '../Components/Input/MyInput';
 import ProjectErrorCard from '../Components/Projects/ProjectErrorCard';
 
 const { Title, Text, Paragraph } = Typography;
@@ -89,6 +99,32 @@ const TYPE_PALETTE = [
     { bg: '#FDE68A', color: '#92400E', icon: <ReconciliationOutlined /> },
 ];
 
+// ─── Highlight matching search text ───
+const HighlightText = ({ text, search }) => {
+    if (!search?.trim() || !text) return typeof text === 'string' ? text : null;
+    const str = String(text);
+    const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`(${escaped})`, 'gi');
+    const parts = str.split(regex);
+    return (
+        <>
+            {parts.map((part, i) =>
+                part.toLowerCase() === search.trim().toLowerCase() ? (
+                    <span key={i} className="bg-primary/20 text-primary rounded-sm px-0.5 font-semibold">{part}</span>
+                ) : (
+                    part
+                )
+            )}
+        </>
+    );
+};
+
+// ─── Helper: check if document matches search ───
+const docMatchesSearch = (doc, term) => {
+    if (!term.trim()) return true;
+    return JSON.stringify(doc).toLowerCase().includes(term.trim().toLowerCase());
+};
+
 // ─── Helper: get page count from page_reference ───
 const getPageCount = (pageRef) => {
     if (!pageRef) return 1;
@@ -114,6 +150,17 @@ const ProjectDetailsPage = () => {
 
     // State for expandable sections (generic)
     const [expandedSections, setExpandedSections] = useState({});
+    const [categorySearch, setCategorySearch] = useState('');
+
+    // Add more documents state
+    const [addFiles, setAddFiles] = useState([]);
+    const [addUploading, setAddUploading] = useState(false);
+    const [addProgress, setAddProgress] = useState(0);
+    const [addProgressLabel, setAddProgressLabel] = useState('');
+
+    // Stamp detail modal state
+    const [stampModalVisible, setStampModalVisible] = useState(false);
+    const [stampModalData, setStampModalData] = useState(null);
 
     // Refs for category cards
     const categoryRefs = useRef({});
@@ -151,9 +198,10 @@ const ProjectDetailsPage = () => {
         }
     }, [results]);
 
-    // Reset expanded sections when category changes
+    // Reset expanded sections and search when category changes
     useEffect(() => {
         setExpandedSections({});
+        setCategorySearch('');
     }, [selectedCategory]);
 
     const fetchResults = async () => {
@@ -177,6 +225,81 @@ const ProjectDetailsPage = () => {
         } finally {
             setLoading(false);
         }
+    };
+
+    // ─── Add more documents handler ───
+    const STAGE_PROGRESS = { upload: 5, extraction: 15, ocr: 35, classification: 55, stamps: 80, extraction_fields: 90, summary: 95 };
+
+    const addDocumentsToJob = async () => {
+        if (!addFiles.length || !jobId) return;
+        const formData = new FormData();
+        addFiles.forEach((f) => formData.append('files', f));
+
+        setAddUploading(true);
+        setAddProgress(5);
+        setAddProgressLabel('uploading');
+
+        try {
+            const resp = await fetch(`${import.meta.env.VITE_APP_API_BASE}/api/upload/${jobId}`, {
+                method: 'POST',
+                body: formData,
+            });
+            if (!resp.ok) {
+                const err = await resp.json();
+                throw new Error(err.error || 'Upload failed');
+            }
+            message.success('Documents added — reprocessing all files...');
+            setAddFiles([]);
+
+            // Poll for reprocessing completion
+            const pollInterval = setInterval(async () => {
+                try {
+                    const statusResp = await fetch(`${import.meta.env.VITE_APP_API_BASE}/api/status/${jobId}`);
+                    const statusData = await statusResp.json();
+
+                    if (statusData.status === 'processing') {
+                        const stage = statusData.current_stage || 'upload';
+                        setAddProgress(STAGE_PROGRESS[stage] || 10);
+                        setAddProgressLabel(stage.replace(/_/g, ' '));
+                    } else if (statusData.status === 'completed') {
+                        clearInterval(pollInterval);
+                        setAddProgress(100);
+                        setAddProgressLabel('complete');
+                        setAddUploading(false);
+                        message.success('Reprocessing complete!');
+                        fetchResults();
+                    } else if (statusData.status === 'failed') {
+                        clearInterval(pollInterval);
+                        setAddUploading(false);
+                        message.error(statusData.message || 'Reprocessing failed');
+                    }
+                } catch {
+                    // keep polling
+                }
+            }, 2500);
+        } catch (err) {
+            message.error('Add documents failed: ' + err.message);
+            setAddUploading(false);
+        }
+    };
+
+    const removeAddFile = (index) => {
+        setAddFiles((prev) => prev.filter((_, i) => i !== index));
+    };
+
+    // ─── Open stamp detail modal ───
+    const openStampDetail = (doc) => {
+        const data = doc.data || {};
+        setStampModalData({
+            title: doc.document_title || data.document_title || doc.object_type || 'Document',
+            pages: doc.page_reference || '?',
+            stamps: data.stamps || doc.stamps || [],
+            seals: data.seals || doc.seals || [],
+            signatures: data.signatures || doc.signatures || [],
+            copy_indicators: data.copy_indicators || doc.copy_indicators || [],
+            logos: data.logos || doc.logos || [],
+        });
+        setStampModalVisible(true);
     };
 
     // ─── Toggle expandable section ───
@@ -254,8 +377,8 @@ const ProjectDetailsPage = () => {
                     {icon && <span className="text-primary">{icon}</span>}
                     <Text className="text-xs text-gray-500">{label}</Text>
                 </div>
-                <Paragraph className="!mb-0 font-semibold text-primary text-sm" ellipsis={{ rows: 2, expandable: true }}>
-                    {String(value)}
+                <Paragraph className="!mb-0 font-semibold text-primary text-sm" ellipsis={categorySearch ? false : { rows: 2, expandable: true }}>
+                    <HighlightText text={String(value)} search={categorySearch} />
                 </Paragraph>
             </div>
         );
@@ -324,7 +447,7 @@ const ProjectDetailsPage = () => {
                                 )}
                             </div>
                             <Title level={4} className="!text-textPrimary !mb-1">
-                                LC: {data.DC_Number || 'N/A'}
+                                LC: <HighlightText text={data.DC_Number || 'N/A'} search={categorySearch} />
                             </Title>
                             <Text className="text-textPrimary/80 text-sm">
                                 Page: {doc.page_reference} • {doc.page_count} page(s)
@@ -380,8 +503,8 @@ const ProjectDetailsPage = () => {
                                     key={key}
                                     label={<Text strong className="text-xs">{key.replace(/_/g, ' ')}</Text>}
                                 >
-                                    <Paragraph className="!mb-0 text-xs" ellipsis={{ rows: 2, expandable: true }}>
-                                        {typeof value === 'object' ? JSON.stringify(value) : String(value)}
+                                    <Paragraph className="!mb-0 text-xs" ellipsis={categorySearch ? false : { rows: 2, expandable: true }}>
+                                        <HighlightText text={typeof value === 'object' ? JSON.stringify(value) : String(value)} search={categorySearch} />
                                     </Paragraph>
                                 </Descriptions.Item>
                             ))}
@@ -444,10 +567,10 @@ const ProjectDetailsPage = () => {
                                 )}
                             </div>
                             <Title level={4} className="!text-textPrimary !mb-1">
-                                Amendment #{data.Amendment_Number || 'N/A'}
+                                Amendment #<HighlightText text={data.Amendment_Number || 'N/A'} search={categorySearch} />
                             </Title>
                             <Text className="text-textPrimary/80 text-sm">
-                                LC: {data.DC_Number || 'N/A'} • Page: {doc.page_reference}
+                                LC: <HighlightText text={data.DC_Number || 'N/A'} search={categorySearch} /> • Page: {doc.page_reference}
                             </Text>
                         </div>
                         <MyButton
@@ -487,8 +610,8 @@ const ProjectDetailsPage = () => {
                             Conditions Amendment
                         </Divider>
                         <div className="p-3 bg-primary/5 rounded-lg border border-primary/20">
-                            <Paragraph className="!mb-0 text-xs text-gray-700" ellipsis={{ rows: 3, expandable: true }}>
-                                {data.Additional_Conditions_Amendment}
+                            <Paragraph className="!mb-0 text-xs text-gray-700" ellipsis={categorySearch ? false : { rows: 3, expandable: true }}>
+                                <HighlightText text={data.Additional_Conditions_Amendment} search={categorySearch} />
                             </Paragraph>
                         </div>
                     </div>
@@ -500,8 +623,8 @@ const ProjectDetailsPage = () => {
                             Documents Required Amendment
                         </Divider>
                         <div className="p-3 bg-primary/5 rounded-lg border border-primary/20">
-                            <Paragraph className="!mb-0 text-xs text-gray-700" ellipsis={{ rows: 3, expandable: true }}>
-                                {data.Documents_Required_Amendment}
+                            <Paragraph className="!mb-0 text-xs text-gray-700" ellipsis={categorySearch ? false : { rows: 3, expandable: true }}>
+                                <HighlightText text={data.Documents_Required_Amendment} search={categorySearch} />
                             </Paragraph>
                         </div>
                     </div>
@@ -513,8 +636,8 @@ const ProjectDetailsPage = () => {
                             Description of Goods Changes
                         </Divider>
                         <div className="p-3 bg-primary/5 rounded-lg border border-primary/20">
-                            <Paragraph className="!mb-0 text-xs text-gray-700" ellipsis={{ rows: 3, expandable: true }}>
-                                {data.Description_of_Goods_Additional}
+                            <Paragraph className="!mb-0 text-xs text-gray-700" ellipsis={categorySearch ? false : { rows: 3, expandable: true }}>
+                                <HighlightText text={data.Description_of_Goods_Additional} search={categorySearch} />
                             </Paragraph>
                         </div>
                     </div>
@@ -523,6 +646,49 @@ const ProjectDetailsPage = () => {
                 {data.Decrease_Amount && (
                     <div className="mt-2">
                         <Tag color="red" className="text-xs">Decrease Amount: {data.Decrease_Amount}</Tag>
+                    </div>
+                )}
+
+                {/* Amendment Changes */}
+                {data.amendment_changes?.length > 0 && (
+                    <div className="mb-3">
+                        <Divider orientation="left" className="!border-primary !text-primary font-semibold !mb-2 text-xs">
+                            Changes ({data.amendment_changes.length})
+                        </Divider>
+                        <div className="space-y-2">
+                            {data.amendment_changes.map((ch, ci) => {
+                                const typeColors = {
+                                    delete_replace: '#dc3545', replace: '#0d6efd', amount_change: '#198754',
+                                    period_change: '#6f42c1', delete: '#dc3545', modify: '#fd7e14',
+                                };
+                                const color = typeColors[ch.change_type] || '#6c757d';
+                                return (
+                                    <div
+                                        key={ci}
+                                        className="p-3 bg-gray-50 rounded-lg border-l-[3px] border-gray-200 text-xs"
+                                        style={{ borderLeftColor: color }}
+                                    >
+                                        <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+                                            <span
+                                                className="px-2 py-0.5 rounded text-[10px] font-bold text-white uppercase"
+                                                style={{ background: color }}
+                                            >
+                                                {(ch.change_type || 'modify').replace(/_/g, ' ')}
+                                            </span>
+                                            <span className="font-semibold text-gray-700">
+                                                <HighlightText text={ch.field} search={categorySearch} /> ({ch.swift_tag})
+                                            </span>
+                                            {ch.clause_number && (
+                                                <Tag className="text-[10px] bg-gray-200 border-0">Clause {ch.clause_number}</Tag>
+                                            )}
+                                        </div>
+                                        <Paragraph className="!mb-0 text-gray-600 leading-relaxed" ellipsis={categorySearch ? false : { rows: 3, expandable: true }}>
+                                            <HighlightText text={ch.instruction} search={categorySearch} />
+                                        </Paragraph>
+                                    </div>
+                                );
+                            })}
+                        </div>
                     </div>
                 )}
 
@@ -540,6 +706,33 @@ const ProjectDetailsPage = () => {
     // ─── Supporting Document Card ───
     const renderSupportingCard = (doc, index) => {
         const data = doc.data || {};
+        const docTitle = doc.document_title || data.document_title || '';
+        const copyStatus = doc.copy_status || data.copy_status || '';
+        const copyLabel = doc.copy_label || data.copy_label || '';
+        const markingStatus = data.marking_status || doc.marking_status || '';
+        const copyReason = doc.copy_reason || data.copy_reason || '';
+
+        // Categorized marks
+        const docStamps = data.stamps || doc.stamps || [];
+        const docSeals = data.seals || doc.seals || [];
+        const docSignatures = data.signatures || doc.signatures || [];
+        const docCopyIndicators = data.copy_indicators || doc.copy_indicators || [];
+        const docLogos = data.logos || doc.logos || [];
+        const totalMarks = docStamps.length + docSeals.length + docSignatures.length + docCopyIndicators.length + docLogos.length;
+
+        // Copy status tag color
+        const copyTagColor = copyStatus === 'original' ? 'green'
+            : copyStatus === 'non_negotiable_copy' ? 'gold'
+            : copyStatus === 'copy' ? 'blue' : '';
+
+        // Marking status display
+        const markingPill = markingStatus === 'stamped_and_signed'
+            ? { label: 'Stamped & Signed', cls: 'bg-red-50 text-red-600 border-red-200' }
+            : markingStatus === 'stamped_only'
+            ? { label: 'Stamped', cls: 'bg-red-50 text-red-600 border-red-200' }
+            : markingStatus === 'signed_only'
+            ? { label: 'Signed', cls: 'bg-blue-50 text-blue-600 border-blue-200' }
+            : null;
 
         return (
             <Card
@@ -554,23 +747,28 @@ const ProjectDetailsPage = () => {
                             </Tag>
                             <Text className="text-xs text-gray-500">Page: {doc.page_reference}</Text>
                             <Text className="text-xs text-gray-500">• {doc.page_count} page(s)</Text>
-                            {doc.copy_status && (
-                                <Tag color={doc.copy_status === 'copy' ? 'orange' : 'green'} className="text-xs">
-                                    {doc.copy_status === 'copy' ? 'Copy' : 'Original'}
+                            {copyStatus && copyStatus !== 'unknown' && (
+                                <Tag color={copyTagColor} className="text-xs font-semibold uppercase">
+                                    {copyLabel || copyStatus.replace(/_/g, ' ')}
                                 </Tag>
                             )}
-                            {doc.has_stamps && (
-                                <Tooltip title={doc.stamp_details}>
-                                    <Tag color="gold" className="text-xs cursor-pointer">Stamped</Tag>
-                                </Tooltip>
+                            {markingPill && (
+                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${markingPill.cls}`}>
+                                    {markingPill.label}
+                                </span>
                             )}
                         </div>
+                        {docTitle && (
+                            <Text className="text-sm font-semibold text-gray-800 block mb-1">
+                                <HighlightText text={docTitle} search={categorySearch} />
+                            </Text>
+                        )}
                         <Text className="text-sm text-gray-600 block mb-2">
-                            Source: {doc.source_file}
+                            Source: <HighlightText text={doc.source_file} search={categorySearch} />
                         </Text>
                         {data.text_preview && (
-                            <Paragraph className="!mb-0 text-xs text-gray-500" ellipsis={{ rows: 2, expandable: true }}>
-                                {data.text_preview}
+                            <Paragraph className="!mb-0 text-xs text-gray-500" ellipsis={categorySearch ? false : { rows: 2, expandable: true }}>
+                                <HighlightText text={data.text_preview} search={categorySearch} />
                             </Paragraph>
                         )}
                     </div>
@@ -582,6 +780,52 @@ const ProjectDetailsPage = () => {
                         <EyeOutlined /> View PDF
                     </MyButton>
                 </div>
+
+                {/* Categorized marks row */}
+                {totalMarks > 0 && (
+                    <div className="mt-3 flex items-center gap-2 flex-wrap">
+                        <Text className="text-xs text-gray-500 font-medium">Marks:</Text>
+                        {docStamps.length > 0 && (
+                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-red-50 text-red-600 border border-red-200">
+                                {docStamps.length} Stamp{docStamps.length > 1 ? 's' : ''}
+                            </span>
+                        )}
+                        {docSeals.length > 0 && (
+                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                {docSeals.length} Seal{docSeals.length > 1 ? 's' : ''}
+                            </span>
+                        )}
+                        {docSignatures.length > 0 && (
+                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-600 border border-blue-200">
+                                {docSignatures.length} Signature{docSignatures.length > 1 ? 's' : ''}
+                            </span>
+                        )}
+                        {docCopyIndicators.length > 0 && (
+                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-green-50 text-green-600 border border-green-200">
+                                {docCopyIndicators.length} Copy Mark{docCopyIndicators.length > 1 ? 's' : ''}
+                            </span>
+                        )}
+                        {docLogos.length > 0 && (
+                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-gray-100 text-gray-500 border border-gray-200">
+                                {docLogos.length} Logo{docLogos.length > 1 ? 's' : ''}
+                            </span>
+                        )}
+                        <button
+                            onClick={() => openStampDetail(doc)}
+                            className="text-[11px] text-primary font-semibold underline bg-transparent border-0 cursor-pointer hover:text-primary/80"
+                        >
+                            View Details
+                        </button>
+                    </div>
+                )}
+
+                {/* Copy reason */}
+                {copyReason && (
+                    <div className="mt-2">
+                        <Text className="text-[11px] text-gray-400">Copy detection: </Text>
+                        <Text className="text-[11px] text-gray-500">{String(copyReason).substring(0, 150)}</Text>
+                    </div>
+                )}
 
                 <div className="mt-2 flex items-center gap-2">
                     <Text className="text-xs text-gray-400">Confidence:</Text>
@@ -616,11 +860,11 @@ const ProjectDetailsPage = () => {
                             )}
                         </div>
                         <Text className="text-sm text-gray-600 mb-2 block">
-                            Source: {doc.source_file}
+                            Source: <HighlightText text={doc.source_file} search={categorySearch} />
                         </Text>
                         {data.text_preview && (
-                            <Paragraph className="!mb-0 text-xs text-gray-500" ellipsis={{ rows: 2, expandable: true }}>
-                                {data.text_preview}
+                            <Paragraph className="!mb-0 text-xs text-gray-500" ellipsis={categorySearch ? false : { rows: 2, expandable: true }}>
+                                <HighlightText text={data.text_preview} search={categorySearch} />
                             </Paragraph>
                         )}
                     </div>
@@ -663,7 +907,7 @@ const ProjectDetailsPage = () => {
                                 CONSOLIDATED LC (FINAL)
                             </Tag>
                             <Title level={4} className="!text-textPrimary !mb-1">
-                                LC: {doc.lc_number}
+                                LC: <HighlightText text={doc.lc_number} search={categorySearch} />
                             </Title>
                             <Text className="text-textPrimary/80 text-sm">
                                 {doc.amendments_applied} Amendment(s) Applied • Issue Date: {doc.original_issue_date}
@@ -734,8 +978,8 @@ const ProjectDetailsPage = () => {
                                                     {field.swift_field}
                                                 </Tag>
                                             )}
-                                            <Paragraph className="!mb-0 text-gray-700 mt-1" ellipsis={{ rows: 2, expandable: true }}>
-                                                {String(field.value)}
+                                            <Paragraph className="!mb-0 text-gray-700 mt-1" ellipsis={categorySearch ? false : { rows: 2, expandable: true }}>
+                                                <HighlightText text={String(field.value)} search={categorySearch} />
                                             </Paragraph>
                                         </div>
                                         {field.amended && <Tag color="orange" className="text-xs flex-shrink-0">Amended</Tag>}
@@ -764,8 +1008,8 @@ const ProjectDetailsPage = () => {
                                                 #{item.clause_number}
                                             </Tag>
                                         )}
-                                        <Paragraph className="!mb-0 flex-1 text-gray-700" ellipsis={{ rows: 3, expandable: true }}>
-                                            {item.text}
+                                        <Paragraph className="!mb-0 flex-1 text-gray-700" ellipsis={categorySearch ? false : { rows: 3, expandable: true }}>
+                                            <HighlightText text={item.text} search={categorySearch} />
                                         </Paragraph>
                                     </div>
                                     {item.amended && <Tag color="orange" className="mt-1 text-xs">Amended</Tag>}
@@ -791,8 +1035,8 @@ const ProjectDetailsPage = () => {
                                         <Tag style={{ background: 'rgb(var(--primary-color))', color: 'rgb(var(--primary-text-color))' }} className="text-xs flex-shrink-0">
                                             #{condition.clause_number}
                                         </Tag>
-                                        <Paragraph className="!mb-0 flex-1 text-gray-700" ellipsis={{ rows: 2, expandable: true }}>
-                                            {condition.text}
+                                        <Paragraph className="!mb-0 flex-1 text-gray-700" ellipsis={categorySearch ? false : { rows: 2, expandable: true }}>
+                                            <HighlightText text={condition.text} search={categorySearch} />
                                         </Paragraph>
                                     </div>
                                     <div className="flex gap-1 mt-1">
@@ -825,8 +1069,8 @@ const ProjectDetailsPage = () => {
                                         <Tag style={{ background: 'rgb(var(--primary-color))', color: 'rgb(var(--primary-text-color))' }} className="text-xs flex-shrink-0">
                                             #{docReq.clause_number}
                                         </Tag>
-                                        <Paragraph className="!mb-0 flex-1 text-gray-700" ellipsis={{ rows: 2, expandable: true }}>
-                                            {docReq.text}
+                                        <Paragraph className="!mb-0 flex-1 text-gray-700" ellipsis={categorySearch ? false : { rows: 2, expandable: true }}>
+                                            <HighlightText text={docReq.text} search={categorySearch} />
                                         </Paragraph>
                                     </div>
                                     <div className="flex gap-1 mt-1">
@@ -880,12 +1124,22 @@ const ProjectDetailsPage = () => {
 
     // ─── Render category documents ───
     const renderCategoryDocuments = (categoryKey) => {
-        const documents = getDocumentsForCategory(categoryKey);
+        const allDocuments = getDocumentsForCategory(categoryKey);
+        const documents = allDocuments.filter(doc => docMatchesSearch(doc, categorySearch));
+
+        if (allDocuments.length === 0) {
+            return (
+                <Empty
+                    description={`No documents found in this category`}
+                    className="my-8"
+                />
+            );
+        }
 
         if (documents.length === 0) {
             return (
                 <Empty
-                    description={`No documents found in this category`}
+                    description={`No documents match "${categorySearch}"`}
                     className="my-8"
                 />
             );
@@ -1228,6 +1482,18 @@ const ProjectDetailsPage = () => {
                             </Button>
                         </div>
 
+                        {/* Search Box */}
+                        <div className="mb-4">
+                            <MyInput
+                                placeholder="Search within this category..."
+                                prefix={<SearchOutlined className="text-gray-400" />}
+                                allowClear
+                                value={categorySearch}
+                                onChange={(e) => setCategorySearch(e.target.value)}
+                                size="large"
+                            />
+                        </div>
+
                         <Divider className="my-4" />
 
                         {renderCategoryDocuments(selectedCategory)}
@@ -1244,6 +1510,200 @@ const ProjectDetailsPage = () => {
                     </div>
                 )}
             </div>
+
+            {/* ─── Add More Documents Section ─── */}
+            <div className="max-w-7xl mx-auto mt-8 bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                <div className="flex items-center gap-3 mb-3">
+                    <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                        <CloudUploadOutlined className="text-xl text-primary" />
+                    </div>
+                    <div>
+                        <h3 className="text-base font-bold text-gray-800 m-0">Add More Documents to This Job</h3>
+                        <p className="text-xs text-gray-400 m-0">Upload amendments or shipping documents. All files will be reprocessed together.</p>
+                    </div>
+                </div>
+
+                {/* Drop zone */}
+                <div
+                    className="border-2 border-dashed border-primary/30 rounded-xl p-5 text-center bg-primary/5 hover:bg-primary/10 cursor-pointer transition-colors mb-3"
+                    onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('!border-primary', '!bg-primary/10'); }}
+                    onDragLeave={(e) => { e.currentTarget.classList.remove('!border-primary', '!bg-primary/10'); }}
+                    onDrop={(e) => {
+                        e.preventDefault();
+                        e.currentTarget.classList.remove('!border-primary', '!bg-primary/10');
+                        if (!addUploading) setAddFiles((prev) => [...prev, ...Array.from(e.dataTransfer.files)]);
+                    }}
+                    onClick={() => {
+                        if (!addUploading) {
+                            const inp = document.createElement('input');
+                            inp.type = 'file';
+                            inp.multiple = true;
+                            inp.accept = '.pdf,.jpg,.jpeg,.png';
+                            inp.onchange = (ev) => setAddFiles((prev) => [...prev, ...Array.from(ev.target.files)]);
+                            inp.click();
+                        }
+                    }}
+                >
+                    <InboxUploadOutlined className="text-3xl text-primary mb-2" />
+                    <p className="text-sm text-gray-600 m-0">Drop files here or <span className="text-primary font-semibold">browse</span></p>
+                </div>
+
+                {/* Selected files */}
+                {addFiles.length > 0 && (
+                    <div className="space-y-2 mb-3">
+                        {addFiles.map((f, i) => (
+                            <div key={i} className="flex items-center justify-between p-2.5 bg-gray-50 rounded-lg border border-gray-200">
+                                <div className="flex items-center gap-2">
+                                    <FileTextOutlined className="text-primary" />
+                                    <span className="text-sm font-medium text-gray-700">{f.name}</span>
+                                    <span className="text-xs text-gray-400">({(f.size / 1024 / 1024).toFixed(2)} MB)</span>
+                                </div>
+                                {!addUploading && (
+                                    <button
+                                        onClick={() => removeAddFile(i)}
+                                        className="w-7 h-7 flex items-center justify-center rounded-md bg-red-50 text-red-400 hover:bg-red-100 hover:text-red-500 transition-colors border-0 cursor-pointer"
+                                    >
+                                        <DeleteOutlined className="text-xs" />
+                                    </button>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                )}
+
+                {/* Reprocessing progress */}
+                {addUploading && (
+                    <div className="mb-3">
+                        <Progress
+                            percent={Math.round(addProgress)}
+                            status="active"
+                            format={() => addProgressLabel || `${Math.round(addProgress)}%`}
+                            strokeColor={{
+                                '0%': 'rgb(var(--primary-color))',
+                                '100%': 'rgb(var(--tertiary-color))',
+                            }}
+                        />
+                        <p className="text-xs text-gray-500 mt-1 text-center">Reprocessing all documents with new additions...</p>
+                    </div>
+                )}
+
+                <div className="text-center">
+                    <MyButton
+                        onClick={addDocumentsToJob}
+                        disabled={addFiles.length === 0 || addUploading}
+                        className="!py-2"
+                    >
+                        {addUploading ? <><LoadingOutlined /> Reprocessing...</> : <><CloudUploadOutlined /> Add Documents & Reprocess</>}
+                    </MyButton>
+                </div>
+            </div>
+
+            {/* ─── Stamp Detail Modal ─── */}
+            <Modal
+                title={
+                    <span className="font-semibold">
+                        Stamps & Marks — {stampModalData?.title || 'Document'} (Pages {stampModalData?.pages || '?'})
+                    </span>
+                }
+                open={stampModalVisible}
+                onCancel={() => setStampModalVisible(false)}
+                footer={null}
+                width={700}
+                destroyOnClose
+            >
+                {stampModalData && (
+                    <div className="py-2 space-y-5">
+                        {/* Stamps */}
+                        {stampModalData.stamps?.length > 0 && (
+                            <div>
+                                <h4 className="text-sm font-bold text-gray-600 mb-2 flex items-center gap-2">
+                                    <span className="w-2.5 h-2.5 rounded-full bg-red-500" /> Stamps ({stampModalData.stamps.length})
+                                </h4>
+                                <div className="space-y-2">
+                                    {stampModalData.stamps.map((s, i) => (
+                                        <div key={i} className="p-3 bg-red-50 border-l-[3px] border-red-500 rounded-r-lg">
+                                            <div className="text-[11px] font-bold uppercase text-red-600">{(s.type || 'stamp').replace(/_/g, ' ')}{s.color ? ` · ${s.color}` : ''}</div>
+                                            {(s.text || s.description) && <div className="text-sm font-semibold text-gray-700 mt-1">"{s.text || s.description}"</div>}
+                                            <div className="text-xs text-gray-500 mt-0.5">{s.position ? `Position: ${s.position.replace(/-/g, ' ')}` : ''}{s.page ? ` · Page ${s.page}` : ''}</div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Seals */}
+                        {stampModalData.seals?.length > 0 && (
+                            <div>
+                                <h4 className="text-sm font-bold text-gray-600 mb-2 flex items-center gap-2">
+                                    <span className="w-2.5 h-2.5 rounded-full bg-amber-600" /> Seals ({stampModalData.seals.length})
+                                </h4>
+                                <div className="space-y-2">
+                                    {stampModalData.seals.map((s, i) => (
+                                        <div key={i} className="p-3 bg-amber-50 border-l-[3px] border-amber-600 rounded-r-lg">
+                                            <div className="text-[11px] font-bold uppercase text-amber-700">{(s.type || 'seal').replace(/_/g, ' ')}{s.color ? ` · ${s.color}` : ''}</div>
+                                            {(s.text || s.description) && <div className="text-sm font-semibold text-gray-700 mt-1">"{s.text || s.description}"</div>}
+                                            <div className="text-xs text-gray-500 mt-0.5">{s.position ? `Position: ${s.position.replace(/-/g, ' ')}` : ''}{s.page ? ` · Page ${s.page}` : ''}</div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Signatures */}
+                        {stampModalData.signatures?.length > 0 && (
+                            <div>
+                                <h4 className="text-sm font-bold text-gray-600 mb-2 flex items-center gap-2">
+                                    <span className="w-2.5 h-2.5 rounded-full bg-blue-600" /> Signatures ({stampModalData.signatures.length})
+                                </h4>
+                                <div className="space-y-2">
+                                    {stampModalData.signatures.map((s, i) => (
+                                        <div key={i} className="p-3 bg-blue-50 border-l-[3px] border-blue-600 rounded-r-lg">
+                                            <div className="text-[11px] font-bold uppercase text-blue-700">{(s.type || 'handwritten').replace(/_/g, ' ')}</div>
+                                            {s.description && <div className="text-sm font-semibold text-gray-700 mt-1">{s.description}</div>}
+                                            <div className="text-xs text-gray-500 mt-0.5">{s.position ? `Position: ${s.position.replace(/-/g, ' ')}` : ''}{s.page ? ` · Page ${s.page}` : ''}</div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Copy Indicators */}
+                        {stampModalData.copy_indicators?.length > 0 && (
+                            <div>
+                                <h4 className="text-sm font-bold text-gray-600 mb-2 flex items-center gap-2">
+                                    <span className="w-2.5 h-2.5 rounded-full bg-green-600" /> Copy/Original Marks ({stampModalData.copy_indicators.length})
+                                </h4>
+                                <div className="space-y-2">
+                                    {stampModalData.copy_indicators.map((c, i) => (
+                                        <div key={i} className="p-3 bg-green-50 border-l-[3px] border-green-600 rounded-r-lg">
+                                            <div className="text-[11px] font-bold uppercase text-green-700">{c.format || 'mark'}</div>
+                                            {c.text && <div className="text-sm font-semibold text-gray-700 mt-1">"{c.text}"</div>}
+                                            <div className="text-xs text-gray-500 mt-0.5">{c.position ? `Position: ${c.position.replace(/-/g, ' ')}` : ''}{c.page ? ` · Page ${c.page}` : ''}</div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Logos */}
+                        {stampModalData.logos?.length > 0 && (
+                            <div>
+                                <h4 className="text-sm font-bold text-gray-600 mb-2 flex items-center gap-2">
+                                    <span className="w-2.5 h-2.5 rounded-full bg-gray-400" /> Logos ({stampModalData.logos.length})
+                                </h4>
+                                <div className="space-y-2">
+                                    {stampModalData.logos.map((s, i) => (
+                                        <div key={i} className="p-3 bg-gray-50 border-l-[3px] border-gray-400 rounded-r-lg">
+                                            <div className="text-sm font-semibold text-gray-700">{s.description || 'logo'}</div>
+                                            <div className="text-xs text-gray-500 mt-0.5">{s.position ? `Position: ${s.position.replace(/-/g, ' ')}` : ''}{s.page ? ` · Page ${s.page}` : ''}</div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+            </Modal>
 
             {/* PDF Viewer Modal */}
             <PDFViewerModal

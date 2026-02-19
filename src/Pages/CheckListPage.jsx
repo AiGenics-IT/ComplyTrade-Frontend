@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
 import {
-  Checkbox,
   Button,
   message,
   Empty,
@@ -9,7 +8,7 @@ import {
   Spin,
   Alert,
   Tag,
-  Typography,
+  Tooltip,
 } from 'antd';
 import {
   ArrowLeftOutlined,
@@ -26,12 +25,14 @@ import {
   PlayCircleOutlined,
   ReloadOutlined,
   LoadingOutlined,
+  DownloadOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import MyButton from '../Components/Button/MyButton';
+import { RULESET_OPTIONS } from '../utils';
+import MyCheckbox from '../Components/Checkbox/MyCheckbox';
 
 const { TextArea } = Input;
-const { Title, Text } = Typography;
 
 const STATUS_LABELS = {
   compliant: 'Compliant',
@@ -54,6 +55,25 @@ const KEY_FIELDS = [
   'Latest_Shipment_Date', 'Tolerance', 'Presentation_Period', 'Form_of_Credit',
 ];
 
+// ─── 40E Parser (mirrors backend _parse_applicable_rulesets) ───
+const parse40E = (val) => {
+  if (!val) return [];
+  const up = val.toUpperCase();
+  const found = [];
+  if (up.includes('UCP') || up.includes('600')) found.push('UCP 600');
+  if (up.includes('URR') || (up.includes('725') && !up.includes('ISBP'))) found.push('URR 725');
+  if (up.includes('ISBP') || up.includes('745')) found.push('ISBP 745');
+  if (up.includes('ISP') && !up.includes('ISBP')) found.push('ISP98');
+  else if (up.includes('ISP98')) found.push('ISP98');
+  if (up.includes('EUCP')) found.push('eUCP');
+  if (up.includes('URDG') || (up.includes('758') && !up.includes('ISBP'))) found.push('URDG 758');
+  if (up.includes('FE MANUAL') || up.includes('FE MAN') || up.includes('FOREIGN EXCHANGE')) {
+    found.push('FE Manual Export');
+    found.push('FE Manual Import');
+  }
+  return found;
+};
+
 const ChecklistPage = () => {
   const navigate = useNavigate();
   const API_BASE = import.meta.env.VITE_APP_API_BASE;
@@ -73,9 +93,20 @@ const ChecklistPage = () => {
   // Verification state
   const [verificationId, setVerificationId] = useState(null);
   const [verificationSummary, setVerificationSummary] = useState(null);
+  const [mt700Compliance, setMt700Compliance] = useState(null);
+  const [amendmentCompliance, setAmendmentCompliance] = useState(null);
   const [verifying, setVerifying] = useState(false);
   const [progressLogs, setProgressLogs] = useState([]);
   const [showProgress, setShowProgress] = useState(false);
+
+  // Ruleset state
+  const [availableRulesets, setAvailableRulesets] = useState([]);
+  const [detectedRulesets, setDetectedRulesets] = useState([]);
+  const [selectedRulesets, setSelectedRulesets] = useState([]);
+  const [rspVisible, setRspVisible] = useState(true);
+
+  // Right pane tab state
+  const [rightPaneTab, setRightPaneTab] = useState('detail');
 
   // Auditor notes (keyed by point index)
   const [notes, setNotes] = useState({});
@@ -141,6 +172,9 @@ const ChecklistPage = () => {
 
         const checklist = buildChecklistPoints(lc);
         setPoints(checklist);
+
+        // Load rulesets (uses simpleFields, so pass sf directly)
+        await loadRulesets(sf, cf);
 
         // Load existing verification
         await loadVerification(lc.lc_number, checklist);
@@ -222,6 +256,48 @@ const ChecklistPage = () => {
   };
 
   // ════════════════════════════════════════════
+  // RULESETS
+  // ════════════════════════════════════════════
+
+  const loadRulesets = async (sf, cf) => {
+    console.log({ sf, cf, }, 'ascasjnasjcnsjcncsanj');
+    // Fetch available rulesets from API
+    let uploaded = [];
+    try {
+      const r = await fetch(`${API_BASE}/api/compliance/rulesets`);
+      if (r.ok) {
+        const d = await r.json();
+        uploaded = (d.rulesets || []).map((rs) => rs.title);
+      }
+    } catch (_) {
+      // silently fail
+    }
+    setAvailableRulesets(uploaded);
+
+    // Parse 40E from LC fields
+    const ar = sf?.Applicable_Rules || cf?.Applicable_Rules;
+    const val40e = ar ? (typeof ar === 'object' ? ar.value : ar) : '';
+    const detected = parse40E(val40e);
+    setDetectedRulesets(detected);
+
+    // Auto-select: detected + uploaded
+    const uploadedUpper = uploaded.map((t) => t.toUpperCase());
+    const autoSelected = detected.filter((rs) => uploadedUpper.includes(rs.toUpperCase()));
+    setSelectedRulesets(autoSelected);
+  };
+
+  const toggleRuleset = (rs) => {
+    setSelectedRulesets((prev) =>
+      prev.includes(rs) ? prev.filter((r) => r !== rs) : [...prev, rs]
+    );
+  };
+
+  const get40EValue = () => {
+    const ar = simpleFields?.Applicable_Rules || lcData?.consolidated_fields?.Applicable_Rules;
+    return ar ? (typeof ar === 'object' ? ar.value : ar) : '';
+  };
+
+  // ════════════════════════════════════════════
   // VERIFICATION
   // ════════════════════════════════════════════
 
@@ -243,6 +319,9 @@ const ChecklistPage = () => {
       const summary = vd.summary || null;
 
       setVerificationSummary(summary);
+      setMt700Compliance(vd.mt700_compliance || null);
+      setAmendmentCompliance(vd.amendment_compliance || null);
+
       // Map results to points
       const updated = checklistPoints.map((p) => ({ ...p }));
       results.forEach((vr) => {
@@ -271,7 +350,20 @@ const ChecklistPage = () => {
     setShowProgress(true);
 
     try {
-      const res = await fetch(`${API_BASE}/api/verify/${jobId}/${lcNum}`, { method: 'POST' });
+      const body = selectedRulesets.length > 0
+        ? JSON.stringify({ rulesets: selectedRulesets })
+        : JSON.stringify({});
+
+      setProgressLogs((prev) => [
+        ...prev,
+        `Rulesets: ${selectedRulesets.length > 0 ? selectedRulesets.join(', ') : 'auto-detect from 40E'}`,
+      ]);
+
+      const res = await fetch(`${API_BASE}/api/verify/${jobId}/${lcNum}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
       if (!res.ok) {
         const e = await res.json().catch(() => ({}));
         throw new Error(e.error || `Server ${res.status}`);
@@ -311,6 +403,8 @@ const ChecklistPage = () => {
             const results = vd.results || [];
             const summary = vd.summary || null;
             setVerificationSummary(summary);
+            setMt700Compliance(vd.mt700_compliance || null);
+            setAmendmentCompliance(vd.amendment_compliance || null);
             // Map results to points via functional update
             setPoints((prev) => {
               const updated = prev.map((p) => ({ ...p }));
@@ -343,6 +437,34 @@ const ChecklistPage = () => {
       }
     }
     setVerifying(false);
+  };
+
+  // ════════════════════════════════════════════
+  // DOWNLOAD REPORT
+  // ════════════════════════════════════════════
+
+  const downloadReport = async () => {
+    const lcNum = lcData?.lc_number;
+    if (!lcNum) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/report/${jobId}/${lcNum}`);
+      if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        message.error(e.error || 'Failed to generate report');
+        return;
+      }
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${lcNum}_compliance_report.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(a.href);
+      message.success('Report downloaded');
+    } catch (err) {
+      message.error('Download failed: ' + err.message);
+    }
   };
 
   // ════════════════════════════════════════════
@@ -523,9 +645,12 @@ const ChecklistPage = () => {
 
   const stats = getStats();
   const selectedPoint = selectedIndex !== null ? points[selectedIndex] : null;
+  console.log(selectedPoint, 'selectedPointselectedPoint')
   const filteredPoints = getFilteredPoints();
   const filterCounts = getFilterCounts();
   const vs = verificationSummary;
+  const val40e = get40EValue();
+  const uploadedUpper = availableRulesets.map((t) => t.toUpperCase());
 
   const filterOptions = [
     ['all', `All (${filterCounts.all})`],
@@ -538,83 +663,171 @@ const ChecklistPage = () => {
   ];
 
   return (
-    <div className="min-h-screen p-3">
-      <div className="max-w-[1500px] mx-auto flex flex-col" style={{ height: 'calc(100vh - 24px)' }}>
+    <div className="min-h-screen p-4 bg-gray-50">
+      <div className="max-w-[1500px] mx-auto flex flex-col" style={{ height: 'calc(100vh - 32px)' }}>
 
         {/* ─── Header ─── */}
-        <div className="px-5 py-3 bg-gradient-to-r from-primary to-primary/80 rounded-t-xl text-textPrimary flex justify-between items-center">
-          <div className="flex items-center gap-3">
-            <Button
-              icon={<ArrowLeftOutlined />}
-              onClick={() => navigate(-1)}
-              type="text"
-              className="!text-textPrimary hover:!bg-white/10"
-            />
-            <h2 className="m-0 text-lg font-bold text-textPrimary">
-              LC Verification: {lcData.lc_number}
-            </h2>
+        <div className="bg-white rounded-t-2xl border border-b-0 border-gray-200">
+          <div className="px-6 py-4 flex justify-between items-center">
+            <div className="flex items-center gap-4">
+              <button
+                onClick={() => navigate(-1)}
+                className="w-9 h-9 flex items-center justify-center rounded-lg bg-gray-100 hover:bg-primary/10 text-gray-500 hover:text-primary transition-all cursor-pointer border-0"
+              >
+                <ArrowLeftOutlined />
+              </button>
+              <div>
+                <h2 className="m-0 text-xl font-bold text-gray-800 flex items-center gap-2">
+                  LC Verification
+                  <span className="text-sm font-semibold text-primary bg-primary/10 px-2.5 py-0.5 rounded-md">
+                    {lcData.lc_number}
+                  </span>
+                </h2>
+                <div className="text-xs text-gray-400 mt-1">
+                  Issued {lcData.original_issue_date || '—'} · {lcData.amendments_applied || 0} amendments · {points.length} clauses
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {vs && (
+                <button
+                  onClick={downloadReport}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium border border-gray-200 text-gray-600 bg-white hover:border-primary hover:text-primary cursor-pointer transition-all"
+                >
+                  <DownloadOutlined /> Report
+                </button>
+              )}
+              <MyButton onClick={runVerification} disabled={verifying} className="!py-2">
+                {verifying
+                  ? <><LoadingOutlined className="mr-1.5" /> Running...</>
+                  : vs
+                    ? <><ReloadOutlined className="mr-1.5" /> Re-run</>
+                    : <><PlayCircleOutlined className="mr-1.5" /> Run Verification</>}
+              </MyButton>
+            </div>
           </div>
-          <div className="text-sm opacity-90 text-textPrimary">
-            Issue: {lcData.original_issue_date || '—'} · {lcData.amendments_applied || 0} amendments · {points.length} clauses
-          </div>
+
+          {/* ─── Stats Row ─── */}
+          {vs ? (
+            <div className="px-6 pb-4 flex gap-3">
+              {[
+                { label: 'Compliant', value: vs.compliant, color: 'text-green-600', bg: 'bg-green-50', border: 'border-green-100' },
+                { label: 'Non-Compliant', value: vs.non_compliant, color: 'text-red-500', bg: 'bg-red-50', border: 'border-red-100' },
+                { label: 'Review', value: vs.review_required || 0, color: 'text-orange-500', bg: 'bg-orange-50', border: 'border-orange-100' },
+                { label: 'Unverified', value: vs.not_verified || 0, color: 'text-gray-400', bg: 'bg-gray-50', border: 'border-gray-200' },
+                { label: 'Rate', value: vs.compliance_rate || '—', color: 'text-primary', bg: 'bg-primary/5', border: 'border-primary/10' },
+              ].map((s) => (
+                <div key={s.label} className={`flex-1 px-4 py-2.5 rounded-xl ${s.bg} border ${s.border}`}>
+                  <div className={`text-xl font-bold ${s.color}`}>{s.value}</div>
+                  <div className="text-[11px] text-gray-500 font-medium">{s.label}</div>
+                </div>
+              ))}
+              <div className={`flex-1 px-4 py-2.5 rounded-xl border ${
+                vs.overall_verdict === 'COMPLIANT' ? 'bg-green-50 border-green-200'
+                  : vs.overall_verdict === 'NON_COMPLIANT' ? 'bg-red-50 border-red-200'
+                    : 'bg-orange-50 border-orange-200'
+              }`}>
+                <div className={`text-sm font-extrabold ${
+                  vs.overall_verdict === 'COMPLIANT' ? 'text-green-600'
+                    : vs.overall_verdict === 'NON_COMPLIANT' ? 'text-red-500'
+                      : 'text-orange-500'
+                }`}>
+                  {(vs.overall_verdict || 'PENDING').replace(/_/g, ' ')}
+                </div>
+                <div className="text-[11px] text-gray-500 font-medium">Verdict</div>
+              </div>
+            </div>
+          ) : (
+            <div className="px-6 pb-4 flex gap-3">
+              <div className="flex-1 px-4 py-2.5 rounded-xl bg-gray-50 border border-gray-200">
+                <div className="text-xl font-bold text-gray-600">{points.length}</div>
+                <div className="text-[11px] text-gray-500 font-medium">Total Clauses</div>
+              </div>
+              <div className="flex-1 px-4 py-2.5 rounded-xl bg-gray-50 border border-gray-200">
+                <div className="text-sm font-extrabold text-gray-400">NOT VERIFIED</div>
+                <div className="text-[11px] text-gray-500 font-medium">Status</div>
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* ─── Summary Bar ─── */}
-        <div className="flex items-center gap-2 flex-wrap px-5 py-2 bg-gray-50 border-x border-b border-gray-200">
-          {vs ? (
-            <>
-              <Tag color="green" className="font-bold">{vs.compliant} Compliant</Tag>
-              <Tag color="red" className="font-bold">{vs.non_compliant} Failed</Tag>
-              <Tag color="orange" className="font-bold">{vs.review_required || 0} Review</Tag>
-              <Tag className="font-bold">{vs.not_verified || 0} Unverified</Tag>
-              <Tag color="blue" className="font-bold">{vs.compliance_rate || '—'}</Tag>
-              <div className="ml-auto flex items-center gap-2">
-                <Tag
-                  className="font-extrabold text-sm px-3 py-1"
-                  color={
-                    vs.overall_verdict === 'COMPLIANT' ? 'green'
-                      : vs.overall_verdict === 'NON_COMPLIANT' ? 'red'
-                        : vs.overall_verdict === 'REVIEW_REQUIRED' ? 'orange' : 'default'
-                  }
-                >
-                  {(vs.overall_verdict || '').replace(/_/g, ' ')}
-                </Tag>
-                <MyButton onClick={runVerification} disabled={verifying} className="!py-1">
-                  {verifying
-                    ? <><LoadingOutlined className="mr-1" /> Running...</>
-                    : <><ReloadOutlined className="mr-1" /> Re-run</>}
-                </MyButton>
-              </div>
-            </>
-          ) : (
-            <>
-              <Tag className="font-bold">{points.length} clauses</Tag>
-              <div className="ml-auto flex items-center gap-2">
-                <Tag className="font-extrabold text-sm px-3 py-1">NOT VERIFIED</Tag>
-                <MyButton onClick={runVerification} disabled={verifying} className="!py-1">
-                  {verifying
-                    ? <><LoadingOutlined className="mr-1" /> Running...</>
-                    : <><PlayCircleOutlined className="mr-1" /> Run Verification</>}
-                </MyButton>
-              </div>
-            </>
+        {/* ─── Ruleset Selection Panel ─── */}
+        <div className="px-5 py-2.5 bg-white border-x border-b border-gray-200">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Applicable Rules</span>
+              <span className="text-xs text-gray-400 bg-gray-50 px-2.5 py-1 rounded-md border border-gray-100">
+                40E: <strong className="text-gray-600">{val40e ? val40e.substring(0, 60) : 'Not specified'}</strong>
+              </span>
+            </div>
+            <button
+              onClick={() => setRspVisible(!rspVisible)}
+              className="text-xs text-primary font-medium cursor-pointer bg-transparent border-0 hover:underline"
+            >
+              {rspVisible ? 'Hide' : 'Show'}
+            </button>
+          </div>
+          {rspVisible && (
+            <div className="flex flex-wrap gap-1.5 mt-2 pb-0.5">
+              {RULESET_OPTIONS.map((ruleObj) => {
+                const rs = ruleObj.value;
+                const isUploaded = uploadedUpper.includes(rs.toUpperCase());
+                const isDetected = detectedRulesets.includes(rs);
+                const isChecked = selectedRulesets.includes(rs);
+
+                return (
+                  <label
+                    key={rs}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-all cursor-pointer select-none ${
+                      isChecked
+                        ? 'border-primary bg-primary/10 text-primary font-bold'
+                        : isUploaded
+                          ? 'border-gray-200 bg-white text-gray-600 hover:border-primary hover:bg-primary/5'
+                          : 'border-gray-200 bg-gray-100 text-gray-400 opacity-50 cursor-not-allowed'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      disabled={!isUploaded}
+                      onChange={() => isUploaded && toggleRuleset(rs)}
+                      className="accent-[rgb(var(--primary-color))]"
+                      style={{ margin: 0 }}
+                    />
+                    <span>{rs}</span>
+                    {isDetected && (
+                      <span className="text-[10px] bg-green-100 text-green-600 px-1.5 py-0.5 rounded font-bold">
+                        40E
+                      </span>
+                    )}
+                    {!isUploaded && (
+                      <span className="text-[10px] bg-gray-100 text-gray-400 px-1.5 py-0.5 rounded">
+                        not uploaded
+                      </span>
+                    )}
+                  </label>
+                );
+              })}
+            </div>
           )}
         </div>
 
         {/* ─── Main Two-Pane Layout ─── */}
-        <div className="flex flex-1 overflow-hidden border-x border-b border-gray-200 rounded-b-xl bg-white">
+        <div className="flex flex-1 overflow-hidden border-x border-b border-gray-200 rounded-b-2xl bg-white">
 
           {/* ── Left Pane ── */}
-          <div className="w-[38%] flex flex-col border-r border-gray-200 bg-gray-50/30">
+          <div className="w-[36%] flex flex-col border-r border-gray-200">
 
             {/* Left header */}
-            <div className="px-4 py-3 border-b border-gray-200 flex items-center justify-between bg-white">
-              <span className="text-primary font-bold text-sm">Clause Checklist</span>
-              <Text className="text-xs text-gray-500">{stats.checked}/{stats.total} verified</Text>
+            <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
+              <span className="text-sm font-bold text-gray-700">Clauses</span>
+              <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">
+                {stats.checked}/{stats.total} verified
+              </span>
             </div>
 
             {/* Filter bar */}
-            <div className="px-3 py-2 border-b border-gray-100 flex gap-1.5 flex-wrap bg-gray-50/50">
+            <div className="px-3 py-2 border-b border-gray-100 flex gap-1.5 flex-wrap">
               {filterOptions.map(([key, label]) => (
                 <button
                   key={key}
@@ -643,31 +856,26 @@ const ChecklistPage = () => {
                   return (
                     <div
                       key={point.id}
-                      onClick={() => selectPoint(realIndex)}
-                      className={`flex items-start gap-2.5 p-3 rounded-lg cursor-pointer transition-all border ${
+                      onClick={() => { selectPoint(realIndex); setRightPaneTab('detail'); }}
+                      className={`flex items-start gap-2.5 p-3 rounded-xl cursor-pointer transition-all border ${
                         selectedIndex === realIndex
-                          ? 'bg-primary/5 border-primary shadow-md'
-                          : 'bg-white border-gray-200 hover:border-primary/50 hover:shadow-sm'
+                          ? 'bg-primary/5 border-primary/40 shadow-sm ring-1 ring-primary/10'
+                          : 'bg-white border-gray-100 hover:border-gray-300 hover:shadow-sm'
                       } ${point.amended ? 'border-r-[3px] border-r-orange-400' : ''}`}
-                      style={{
-                        borderLeft: selectedIndex === realIndex
-                          ? '4px solid rgb(var(--primary-color))'
-                          : undefined,
-                      }}
                     >
                       {/* Status dot */}
-                      <div className={`w-2.5 h-2.5 rounded-full mt-1.5 flex-shrink-0 ${statusCfg.dotClass}`} />
+                      <div className={`w-2 h-2 rounded-full mt-2 flex-shrink-0 ${statusCfg.dotClass}`} />
 
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5 mb-1 flex-wrap">
-                          <code className="text-[11px] bg-primary/10 text-primary px-1.5 py-0.5 rounded font-bold font-mono">
+                          <code className="text-[10px] bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded font-bold font-mono">
                             {point.swiftFieldRef || point.type}
                           </code>
                           {point.clauseNumber && (
-                            <span className="text-[11px] text-gray-500">Cl.{point.clauseNumber}</span>
+                            <span className="text-[10px] text-gray-400">#{point.clauseNumber}</span>
                           )}
                           {point.amended && (
-                            <span className="text-[10px] bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded font-bold">
+                            <span className="text-[9px] bg-orange-100 text-orange-600 px-1.5 py-0.5 rounded font-bold uppercase">
                               Amended
                             </span>
                           )}
@@ -681,12 +889,12 @@ const ChecklistPage = () => {
                             </Tag>
                           )}
                         </div>
-                        <div className="text-[13px] text-gray-600 line-clamp-2 leading-snug">
+                        <div className="text-xs text-gray-500 line-clamp-2 leading-relaxed">
                           {point.text}
                         </div>
                       </div>
 
-                      <Checkbox
+                      <MyCheckbox
                         checked={point.checked}
                         onChange={(e) => {
                           e.stopPropagation();
@@ -701,7 +909,7 @@ const ChecklistPage = () => {
             </div>
 
             {/* Add clause button */}
-            <div className="p-3 border-t border-gray-200 bg-white">
+            {/* <div className="p-3 border-t border-gray-200 bg-white">
               <Button
                 type="primary"
                 block
@@ -711,144 +919,440 @@ const ChecklistPage = () => {
               >
                 Add Manual Clause
               </Button>
-            </div>
+            </div> */}
           </div>
 
           {/* ── Right Pane ── */}
-          <div className="w-[62%] overflow-y-auto">
-            {selectedPoint ? (
-              <div>
-                {/* Detail Header */}
-                <div className="px-6 py-4 border-b border-gray-200 bg-gray-50/50">
-                  <div className="flex justify-between items-center mb-3">
-                    <div className="flex items-center gap-2">
-                      <code className="text-sm bg-primary/10 text-primary px-2 py-1 rounded font-bold font-mono">
-                        {selectedPoint.swiftFieldRef || selectedPoint.type}
-                      </code>
-                      {selectedPoint.clauseNumber && (
-                        <span className="text-gray-600 text-sm">Clause {selectedPoint.clauseNumber}</span>
+          <div className="w-[64%] flex flex-col overflow-hidden">
+
+            {/* Tab bar */}
+            <div className="flex border-b border-gray-200 bg-white px-2">
+              <button
+                onClick={() => setRightPaneTab('detail')}
+                className={`px-4 py-3 text-xs font-semibold border-b-2 transition-all cursor-pointer bg-transparent uppercase tracking-wider ${
+                  rightPaneTab === 'detail'
+                    ? 'border-primary text-primary'
+                    : 'border-transparent text-gray-400 hover:text-gray-600'
+                }`}
+              >
+                Clause Detail
+              </button>
+              {(mt700Compliance || amendmentCompliance) && (
+                <button
+                  onClick={() => setRightPaneTab('compliance')}
+                  className={`px-4 py-3 text-xs font-semibold border-b-2 transition-all cursor-pointer bg-transparent uppercase tracking-wider flex items-center gap-2 ${
+                    rightPaneTab === 'compliance'
+                      ? 'border-primary text-primary'
+                      : 'border-transparent text-gray-400 hover:text-gray-600'
+                  }`}
+                >
+                  Field Compliance
+                  {mt700Compliance?.summary?.non_compliant > 0 && (
+                    <span className="w-5 h-5 inline-flex items-center justify-center rounded-full bg-red-100 text-red-500 text-[10px] font-bold">
+                      {mt700Compliance.summary.non_compliant}
+                    </span>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {/* Tab content */}
+            <div className="flex-1 overflow-y-auto">
+
+              {rightPaneTab === 'detail' ? (
+                /* ── Clause Detail Tab ── */
+                selectedPoint ? (
+                  <div>
+                    {/* Detail Header */}
+                    <div className="px-6 py-4 border-b border-gray-100 bg-gray-50/30">
+                      <div className="flex justify-between items-center mb-3">
+                        <div className="flex items-center gap-2">
+                          <code className="text-sm bg-primary/10 text-primary px-2 py-1 rounded-lg font-bold font-mono">
+                            {selectedPoint.swiftFieldRef || selectedPoint.type}
+                          </code>
+                          {selectedPoint.clauseNumber && (
+                            <span className="text-gray-500 text-sm">Clause {selectedPoint.clauseNumber}</span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-gray-400">{(selectedPoint.source || '').replace(/_/g, ' ')}</span>
+                          <Button size="small" onClick={() => openEditModal(selectedIndex)} className="text-xs rounded-lg">
+                            <EditOutlined /> Edit
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="bg-white border border-gray-200 p-4 rounded-xl whitespace-pre-wrap text-sm leading-relaxed text-gray-700">
+                        {selectedPoint.text}
+                      </div>
+                    </div>
+
+                    <div className="px-6 py-5 space-y-5">
+
+                      {/* Amendment info */}
+                      {selectedPoint.amended && selectedPoint.amendedBy?.length > 0 && (
+                        <div className="p-4 bg-orange-50 border border-orange-200 rounded-xl">
+                          <h4 className="text-orange-700 font-bold mb-2 flex items-center gap-2 text-sm">
+                            <HistoryOutlined /> This clause was amended
+                          </h4>
+                          {selectedPoint.amendedBy.map((a, idx) => (
+                            <div key={idx} className="text-sm text-orange-700 mb-1">
+                              <strong>Amendment #{a.amendment_number}</strong> ({a.amendment_date || ''}) — Page {a.amendment_page || '?'}
+                              <br />
+                              <em>{a.change_description || a.change || ''}</em>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Verification Result */}
+                      {selectedPoint.verification ? (
+                        <VerificationDetail v={selectedPoint.verification} />
+                      ) : (
+                        <div className="flex items-center gap-3 p-4 rounded-xl border bg-gray-50 border-gray-200 text-gray-500">
+                          <InfoCircleOutlined className="text-2xl" />
+                          <div>
+                            <div className="font-semibold">Not Yet Verified</div>
+                            <div className="text-sm">Click &quot;Run Verification&quot; to check all clauses against shipping documents.</div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* LC Key Fields */}
+                      {Object.keys(simpleFields).length > 0 && (
+                        <div>
+                          <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 border-b border-gray-100 pb-1">
+                            LC Key Fields
+                          </h4>
+                          <div className="space-y-1">
+                            {KEY_FIELDS.map((k) => {
+                              const f = simpleFields[k];
+                              if (!f) return null;
+                              return (
+                                <div key={k} className={`flex justify-between py-2 px-3 rounded-lg text-sm ${f.amended ? 'bg-orange-50' : 'bg-gray-50'}`}>
+                                  <span className="text-gray-500 font-medium min-w-[150px]">
+                                    {k.replace(/_/g, ' ')} [{f.swift_field || ''}]
+                                  </span>
+                                  <span className="text-right flex-1 break-all max-w-[65%] text-gray-800">
+                                    {String(f.value).substring(0, 80)}{String(f.value).length > 80 ? '...' : ''}
+                                    {f.amended && <span className="ml-1 text-orange-500">⚡</span>}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Auditor Notes */}
+                      <div className="border-t-2 border-gray-100 pt-4">
+                        <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
+                          Auditor Notes
+                        </h4>
+                        <TextArea
+                          value={notes[selectedIndex] || ''}
+                          onChange={(e) => setNotes({ ...notes, [selectedIndex]: e.target.value })}
+                          rows={3}
+                          placeholder="Note any discrepancies or observations..."
+                          className="rounded-lg"
+                        />
+                        <div className="mt-3 gap-2 flex justify-end">
+                          <Button
+                            danger
+                            icon={<CloseCircleOutlined />}
+                            onClick={() => flagDiscrepancy(selectedIndex)}
+                          >
+                            Flag Discrepancy
+                          </Button>
+                          <MyButton
+                            onClick={() => markVerified(selectedIndex)}
+                            className="py-[6px]"
+                          >
+                            <CheckCircleOutlined />
+                            <span>Mark Verified</span>
+                          </MyButton>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center h-full text-center py-20">
+                    <div className="w-20 h-20 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                      <FileTextOutlined className="text-4xl text-gray-300" />
+                    </div>
+                    <div className="text-lg font-semibold text-gray-400 mb-1">
+                      Select a clause
+                    </div>
+                    <div className="text-sm text-gray-400 max-w-xs">
+                      Choose a clause from the list to view details and verification results.
+                    </div>
+                  </div>
+                )
+              ) : (
+                /* ── Field Compliance Tab ── */
+                <div className="p-6 space-y-6">
+
+                  {/* MT700 Compliance Section */}
+                  {mt700Compliance && (
+                    <div>
+                      {/* MT700 Summary Cards */}
+                      <div className="flex gap-3 mb-5">
+                        <div className="flex-1 px-4 py-3 rounded-xl bg-gray-50 border border-gray-200">
+                          <div className="text-2xl font-bold text-gray-700">{mt700Compliance.summary?.total || 0}</div>
+                          <div className="text-xs text-gray-500">Total Fields</div>
+                        </div>
+                        <div className="flex-1 px-4 py-3 rounded-xl bg-green-50 border border-green-100">
+                          <div className="text-2xl font-bold text-green-600">{mt700Compliance.summary?.compliant || 0}</div>
+                          <div className="text-xs text-gray-500">Compliant</div>
+                        </div>
+                        <div className="flex-1 px-4 py-3 rounded-xl bg-red-50 border border-red-100">
+                          <div className="text-2xl font-bold text-red-500">{mt700Compliance.summary?.non_compliant || 0}</div>
+                          <div className="text-xs text-gray-500">Issues</div>
+                        </div>
+                      </div>
+
+                      {/* Mandatory Fields */}
+                      {mt700Compliance.mandatory_fields?.length > 0 && (
+                        <div className="mb-5">
+                          <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3 flex items-center gap-2">
+                            <span className="w-2 h-2 rounded-full bg-primary" />
+                            Mandatory Fields
+                          </h4>
+                          <div className="border border-gray-200 rounded-xl overflow-hidden">
+                            <table className="w-full text-sm">
+                              <thead>
+                                <tr className="bg-gray-50 border-b border-gray-200">
+                                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider w-16">Tag</th>
+                                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Field</th>
+                                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Value</th>
+                                  <th className="px-4 py-2.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider w-20">Status</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {mt700Compliance.mandatory_fields.map((f, fi) => (
+                                  <tr key={fi} className={`border-b border-gray-100 last:border-0 ${!f.compliant ? 'bg-red-50/50' : fi % 2 === 0 ? 'bg-white' : 'bg-gray-50/30'}`}>
+                                    <td className="px-4 py-2.5 font-mono text-xs font-semibold text-gray-500">{f.tag}</td>
+                                    <td className="px-4 py-2.5 text-gray-700 font-medium text-xs">{f.name}</td>
+                                    <td className="px-4 py-2.5 text-gray-500 text-xs">
+                                      <Tooltip title={f.value}>
+                                        <span className="truncate block max-w-[250px]">{(f.value || '').substring(0, 50)}</span>
+                                      </Tooltip>
+                                    </td>
+                                    <td className="px-4 py-2.5 text-center">
+                                      <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                        f.compliant
+                                          ? 'bg-green-100 text-green-700'
+                                          : 'bg-red-100 text-red-600'
+                                      }`}>
+                                        {f.compliant ? 'PASS' : 'FAIL'}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Optional Fields */}
+                      {mt700Compliance.optional_fields?.length > 0 && (
+                        <div className="mb-5">
+                          <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3 flex items-center gap-2">
+                            <span className="w-2 h-2 rounded-full bg-gray-400" />
+                            Optional Fields
+                          </h4>
+                          <div className="border border-gray-200 rounded-xl overflow-hidden">
+                            <table className="w-full text-sm">
+                              <thead>
+                                <tr className="bg-gray-50 border-b border-gray-200">
+                                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider w-16">Tag</th>
+                                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Field</th>
+                                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Value</th>
+                                  <th className="px-4 py-2.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider w-20">Status</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {mt700Compliance.optional_fields.map((f, fi) => (
+                                  <tr key={fi} className={`border-b border-gray-100 last:border-0 ${fi % 2 === 0 ? 'bg-white' : 'bg-gray-50/30'}`}>
+                                    <td className="px-4 py-2.5 font-mono text-xs font-semibold text-gray-500">{f.tag}</td>
+                                    <td className="px-4 py-2.5 text-gray-700 font-medium text-xs">{f.name}</td>
+                                    <td className="px-4 py-2.5 text-gray-500 text-xs">
+                                      <Tooltip title={f.value || f.status}>
+                                        <span className="truncate block max-w-[250px]">{(f.value || f.status || '').substring(0, 50)}</span>
+                                      </Tooltip>
+                                    </td>
+                                    <td className="px-4 py-2.5 text-center">
+                                      <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                        f.compliant
+                                          ? 'bg-green-100 text-green-700'
+                                          : 'bg-red-100 text-red-600'
+                                      }`}>
+                                        {f.compliant ? 'PASS' : 'FAIL'}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* MT701 Checks */}
+                      {mt700Compliance.mt701_checks?.length > 0 && (
+                        <div className="mb-5">
+                          <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3 flex items-center gap-2">
+                            <span className="w-2 h-2 rounded-full bg-blue-500" />
+                            MT701 Checks
+                          </h4>
+                          <div className="space-y-2">
+                            {mt700Compliance.mt701_checks.map((c, ci) => (
+                              <div
+                                key={ci}
+                                className={`flex items-center justify-between p-3 rounded-xl border ${
+                                  !c.compliant ? 'bg-red-50 border-red-200' : 'bg-white border-gray-200'
+                                }`}
+                              >
+                                <div className="flex-1">
+                                  <div className="text-sm font-medium text-gray-700">{c.name || c.check || ''}</div>
+                                  {c.detail && (
+                                    <div className="text-xs text-gray-400 mt-0.5">{(c.detail || '').substring(0, 100)}</div>
+                                  )}
+                                </div>
+                                <span className={`ml-3 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                  c.compliant
+                                    ? 'bg-green-100 text-green-700'
+                                    : 'bg-red-100 text-red-600'
+                                }`}>
+                                  {c.compliant ? 'PASS' : 'FAIL'}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-gray-500">{(selectedPoint.source || '').replace(/_/g, ' ')}</span>
-                      <Button size="small" onClick={() => openEditModal(selectedIndex)} className="text-xs">
-                        <EditOutlined /> Edit
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="bg-white border border-gray-200 p-4 rounded-lg whitespace-pre-wrap text-sm leading-relaxed">
-                    {selectedPoint.text}
-                  </div>
-                </div>
-
-                <div className="px-6 py-5 space-y-5">
-
-                  {/* Amendment info */}
-                  {selectedPoint.amended && selectedPoint.amendedBy?.length > 0 && (
-                    <div className="p-4 bg-orange-50 border border-orange-200 rounded-lg">
-                      <h4 className="text-orange-700 font-bold mb-2 flex items-center gap-2 text-sm">
-                        <HistoryOutlined /> This clause was amended
-                      </h4>
-                      {selectedPoint.amendedBy.map((a, idx) => (
-                        <div key={idx} className="text-sm text-orange-700 mb-1">
-                          <strong>Amendment #{a.amendment_number}</strong> ({a.amendment_date || ''}) — Page {a.amendment_page || '?'}
-                          <br />
-                          <em>{a.change_description || a.change || ''}</em>
-                        </div>
-                      ))}
-                    </div>
                   )}
 
-                  {/* Verification Result */}
-                  {selectedPoint.verification ? (
-                    <VerificationDetail v={selectedPoint.verification} />
-                  ) : (
-                    <div className="flex items-center gap-3 p-4 rounded-lg border bg-gray-50 border-gray-200 text-gray-500">
-                      <InfoCircleOutlined className="text-2xl" />
+                  {/* Amendment Compliance */}
+                  {amendmentCompliance?.length > 0 && (() => {
+                    const realAmds = amendmentCompliance.filter((a) => a.amendment_number !== '-' && a.amendment_number !== 'ALL');
+                    if (realAmds.length === 0) return null;
+                    return (
                       <div>
-                        <div className="font-semibold">Not Yet Verified</div>
-                        <div className="text-sm">Click &quot;Run Verification&quot; in the summary bar to check all clauses against shipping documents.</div>
-                      </div>
-                    </div>
-                  )}
+                        <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3 flex items-center gap-2">
+                          <span className="w-2 h-2 rounded-full bg-orange-500" />
+                          Amendment Compliance
+                        </h4>
+                        <div className="space-y-3">
+                          {realAmds.map((amd, ai) => (
+                            <div
+                              key={ai}
+                              className={`p-4 rounded-xl border-l-4 border ${
+                                amd.compliant
+                                  ? 'bg-green-50/50 border-green-200 border-l-green-500'
+                                  : 'bg-red-50/50 border-red-200 border-l-red-500'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between mb-3">
+                                <div className="font-semibold text-sm text-gray-700">
+                                  Amendment {amd.amendment_number}
+                                  {amd.amendment_date && <span className="text-gray-400 font-normal ml-2">({amd.amendment_date})</span>}
+                                  {amd.page_reference && amd.page_reference !== '?' && <span className="text-gray-400 font-normal ml-2">Pages {amd.page_reference}</span>}
+                                </div>
+                                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                  amd.compliant
+                                    ? 'bg-green-100 text-green-700'
+                                    : 'bg-red-100 text-red-600'
+                                }`}>
+                                  {amd.compliant ? 'COMPLIANT' : 'NON-COMPLIANT'}
+                                </span>
+                              </div>
 
-                  {/* LC Key Fields */}
-                  {Object.keys(simpleFields).length > 0 && (
-                    <div>
-                      <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 border-b border-gray-100 pb-1">
-                        LC Key Fields
-                      </h4>
-                      <div className="space-y-1">
-                        {KEY_FIELDS.map((k) => {
-                          const f = simpleFields[k];
-                          if (!f) return null;
-                          return (
-                            <div key={k} className={`flex justify-between py-2 px-3 rounded text-sm ${f.amended ? 'bg-orange-50' : 'bg-gray-50'}`}>
-                              <span className="text-gray-500 font-medium min-w-[150px]">
-                                {k.replace(/_/g, ' ')} [{f.swift_field || ''}]
-                              </span>
-                              <span className="text-right flex-1 break-all max-w-[65%] text-gray-800">
-                                {String(f.value).substring(0, 80)}{String(f.value).length > 80 ? '...' : ''}
-                                {f.amended && <span className="ml-1 text-orange-500">⚡</span>}
-                              </span>
+                              {/* Amendment checks */}
+                              {amd.checks?.length > 0 && (
+                                <div className="border border-gray-200 rounded-lg overflow-hidden mb-3">
+                                  <table className="w-full text-xs">
+                                    <thead>
+                                      <tr className="bg-gray-100 border-b border-gray-200">
+                                        <th className="px-3 py-2 text-left font-semibold text-gray-500">Check</th>
+                                        <th className="px-3 py-2 text-left font-semibold text-gray-500">Status</th>
+                                        <th className="px-3 py-2 text-left font-semibold text-gray-500">Detail</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {amd.checks.map((c, ci) => (
+                                        <tr key={ci} className={`border-b border-gray-100 last:border-0 ${c.compliant === false ? 'bg-red-50/50' : ''}`}>
+                                          <td className="px-3 py-2 text-gray-700">{c.check || ''}</td>
+                                          <td className="px-3 py-2 text-gray-500">{c.status || ''}</td>
+                                          <td className="px-3 py-2 text-gray-500">{(c.detail || '').substring(0, 120)}</td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
+
+                              {/* Fields changed */}
+                              {amd.fields_changed?.length > 0 && (
+                                <div>
+                                  <div className="text-xs font-semibold text-gray-500 mb-1.5">Fields Changed</div>
+                                  <div className="border border-gray-200 rounded-lg overflow-hidden">
+                                    <table className="w-full text-xs">
+                                      <thead>
+                                        <tr className="bg-gray-100 border-b border-gray-200">
+                                          <th className="px-3 py-2 text-left font-semibold text-gray-500">Field</th>
+                                          <th className="px-3 py-2 text-left font-semibold text-gray-500">Instruction</th>
+                                          <th className="px-3 py-2 text-center font-semibold text-gray-500">Applied</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {amd.fields_changed.map((f, fi) => (
+                                          <tr key={fi} className="border-b border-gray-100 last:border-0">
+                                            <td className="px-3 py-2 text-gray-700 font-medium">{f.field || ''}</td>
+                                            <td className="px-3 py-2 text-gray-500">{f.instruction || ''}</td>
+                                            <td className="px-3 py-2 text-center">
+                                              <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                                f.applied
+                                                  ? 'bg-green-100 text-green-700'
+                                                  : 'bg-red-100 text-red-600'
+                                              }`}>
+                                                {f.applied ? 'YES' : 'NO'}
+                                              </span>
+                                            </td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </div>
+                              )}
                             </div>
-                          );
-                        })}
+                          ))}
+                        </div>
                       </div>
+                    );
+                  })()}
+
+                  {/* Empty state when no compliance data */}
+                  {!mt700Compliance && !amendmentCompliance && (
+                    <div className="flex flex-col items-center justify-center text-center py-16">
+                      <div className="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-3">
+                        <InfoCircleOutlined className="text-3xl text-gray-300" />
+                      </div>
+                      <div className="text-sm text-gray-400">No field compliance data available yet.</div>
                     </div>
                   )}
-
-                  {/* Auditor Notes */}
-                  <div className="border-t-2 border-gray-100 pt-4">
-                    <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
-                      Auditor Notes
-                    </h4>
-                    <TextArea
-                      value={notes[selectedIndex] || ''}
-                      onChange={(e) => setNotes({ ...notes, [selectedIndex]: e.target.value })}
-                      rows={3}
-                      placeholder="Note any discrepancies or observations..."
-                      className="rounded-lg"
-                    />
-                    <div className="mt-3 gap-2 flex justify-end">
-                      <Button
-                        danger
-                        icon={<CloseCircleOutlined />}
-                        onClick={() => flagDiscrepancy(selectedIndex)}
-                      >
-                        Flag Discrepancy
-                      </Button>
-                      <MyButton
-                        onClick={() => markVerified(selectedIndex)}
-                        className="py-[6px]"
-                      >
-                        <CheckCircleOutlined />
-                        <span>Mark Verified</span>
-                      </MyButton>
-                    </div>
-                  </div>
                 </div>
-              </div>
-            ) : (
-              <div className="text-center py-20">
-                <div className="w-24 h-24 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
-                  <FileTextOutlined className="text-5xl text-primary" />
-                </div>
-                <Title level={3} className="text-gray-600 mb-2">
-                  Select a clause to verify
-                </Title>
-                <Text className="text-gray-500">
-                  Run verification to check all clauses against shipping documents.
-                </Text>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       </div>
 
       {/* ─── Progress Toast ─── */}
       {showProgress && (
-        <div className="fixed bottom-5 right-5 w-96 max-h-72 bg-white border border-gray-200 rounded-xl shadow-2xl z-50 overflow-hidden">
+        <div className="fixed bottom-5 right-5 w-96 max-h-72 bg-white border border-gray-200 rounded-2xl shadow-2xl z-50 overflow-hidden">
           <div className="px-3.5 py-2.5 bg-gray-50 border-b border-gray-200 flex justify-between items-center">
             <span className="text-sm font-bold text-primary flex items-center gap-1.5">
               {verifying ? <LoadingOutlined spin /> : <CheckCircleOutlined />} Verification Progress
@@ -945,7 +1449,16 @@ const ChecklistPage = () => {
 // ════════════════════════════════════════════
 
 const VerificationDetail = ({ v }) => {
+  console.log(v, 'vsdvjnddjsvnsdndj')
   const cfg = STATUS_CONFIG[v.status] || STATUS_CONFIG.pending;
+
+  const getMarkingBadge = (doc) => {
+    const ms = doc.marking_status;
+    if (ms === 'stamped_and_signed') return { label: 'S&S', title: 'Stamped & Signed', cls: 'bg-red-50 text-red-600 border-red-200' };
+    if (ms === 'stamped_only') return { label: 'S', title: 'Stamped', cls: 'bg-red-50 text-red-600 border-red-200' };
+    if (ms === 'signed_only') return { label: 'Sig', title: 'Signed', cls: 'bg-blue-50 text-blue-600 border-blue-200' };
+    return null;
+  };
 
   return (
     <div>
@@ -970,6 +1483,7 @@ const VerificationDetail = ({ v }) => {
                 d.copy_status === 'original' ? 'green'
                   : d.copy_status === 'copy' || d.copy_status === 'non_negotiable_copy' ? 'blue'
                     : 'default';
+              const marking = getMarkingBadge(d);
               return (
                 <span
                   key={di}
@@ -989,7 +1503,13 @@ const VerificationDetail = ({ v }) => {
                       {d.copy_label || d.copy_status}
                     </Tag>
                   )}
-                  {d.has_stamps && <span className="text-orange-500">●</span>}
+                  {marking && (
+                    <Tooltip title={marking.title}>
+                      <span className={`text-[10px] px-1 py-0.5 rounded border font-bold ${marking.cls}`}>
+                        {marking.label}
+                      </span>
+                    </Tooltip>
+                  )}
                 </span>
               );
             })}
@@ -1011,6 +1531,7 @@ const VerificationDetail = ({ v }) => {
                 warning: <ExclamationCircleOutlined className="text-orange-500" />,
                 info: <InfoCircleOutlined className="text-blue-500" />,
               };
+              const trueFalse = c.status === 'pass' ? 'TRUE' : c.status === 'fail' ? 'FALSE' : null;
               return (
                 <div key={ci} className="flex gap-2.5 items-start p-3 bg-gray-50 border border-gray-200 rounded-lg">
                   <span className="text-lg mt-0.5 flex-shrink-0">
@@ -1019,6 +1540,18 @@ const VerificationDetail = ({ v }) => {
                   <div className="flex-1">
                     <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">
                       {(c.check || '').replace(/_/g, ' ')}
+                      {trueFalse && (
+                        <Tag
+                          className={`ml-1.5 text-[10px] font-bold border ${
+                            trueFalse === 'TRUE'
+                              ? 'bg-green-50 text-green-600 border-green-200'
+                              : 'bg-red-50 text-red-500 border-red-200'
+                          }`}
+                          style={{ margin: 0, padding: '0 4px', lineHeight: '16px' }}
+                        >
+                          {trueFalse}
+                        </Tag>
+                      )}
                     </div>
                     <div className="text-sm text-gray-700 leading-snug">{c.detail}</div>
                     {c.documents_found?.length > 0 && (
@@ -1039,6 +1572,69 @@ const VerificationDetail = ({ v }) => {
                           </span>
                         ))}
                       </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Rule-Based Checks (UCP 600 / Rule checks) */}
+      {v.rule_checks?.length > 0 && (
+        <div className="mt-4">
+          <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 border-b border-gray-100 pb-1">
+            UCP 600 / Rule-Based Checks
+          </h4>
+          <div className="space-y-2">
+            {v.rule_checks.map((c, ci) => {
+              const checkIcons = {
+                pass: <CheckCircleOutlined className="text-green-500" />,
+                fail: <CloseCircleOutlined className="text-red-500" />,
+                warning: <ExclamationCircleOutlined className="text-orange-500" />,
+                info: <InfoCircleOutlined className="text-blue-500" />,
+              };
+              const ref = c.rule_reference || {};
+              const refTxt = ref.article
+                ? `Art ${ref.article}${ref.sub_article ? ' §' + ref.sub_article : ''}`
+                : '';
+              const trueFalse = c.status === 'pass' ? 'TRUE' : c.status === 'fail' ? 'FALSE' : null;
+              const borderColor =
+                c.status === 'fail' ? 'border-l-red-500'
+                  : c.status === 'warning' ? 'border-l-orange-400'
+                    : 'border-l-blue-400';
+
+              return (
+                <div
+                  key={ci}
+                  className={`flex gap-2.5 items-start p-3 bg-gray-50 border border-gray-200 rounded-lg border-l-[3px] ${borderColor}`}
+                >
+                  <span className="text-lg mt-0.5 flex-shrink-0">
+                    {checkIcons[c.status] || checkIcons.info}
+                  </span>
+                  <div className="flex-1">
+                    <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">
+                      {(c.check || '').replace(/_/g, ' ')}
+                      {refTxt && (
+                        <span className="text-primary font-bold ml-1.5 normal-case">[{refTxt}]</span>
+                      )}
+                      {trueFalse && (
+                        <Tag
+                          className={`ml-1.5 text-[10px] font-bold border ${
+                            trueFalse === 'TRUE'
+                              ? 'bg-green-50 text-green-600 border-green-200'
+                              : 'bg-red-50 text-red-500 border-red-200'
+                          }`}
+                          style={{ margin: 0, padding: '0 4px', lineHeight: '16px' }}
+                        >
+                          {trueFalse}
+                        </Tag>
+                      )}
+                    </div>
+                    <div className="text-sm text-gray-700 leading-snug">{c.detail}</div>
+                    {c.severity && (
+                      <span className="text-[11px] text-gray-400 mt-1 inline-block">Severity: {c.severity}</span>
                     )}
                   </div>
                 </div>

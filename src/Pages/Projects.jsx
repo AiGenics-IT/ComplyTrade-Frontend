@@ -1,18 +1,28 @@
-import React, { useState, useEffect } from 'react';
-import { Row, Col, Segmented, ConfigProvider, Spin, Empty, message } from 'antd';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Row, Col, Segmented, ConfigProvider, Spin, Empty, message, DatePicker, Select } from 'antd';
 import {
     PlusOutlined,
     AppstoreOutlined,
     UnorderedListOutlined,
+    SearchOutlined,
+    FilterOutlined,
 } from '@ant-design/icons';
 import { NEW_PROJECT_PATH } from '../routes/ROUTE_CONSTATNT';
 import { useNavigate } from 'react-router-dom';
 import MyButton from '../Components/Button/MyButton';
+import MyInput from '../Components/Input/MyInput';
 import ProjectCard from '../Components/Projects/ProjectCard';
 import JobsTable from '../Components/Jobs/JobsTable';
 import DeleteConfirmModal from '../Components/Projects/DeleteConfirmModal';
 
 const API_BASE = import.meta.env.VITE_APP_API_BASE;
+
+const STATUS_OPTIONS = [
+    { label: 'Completed', value: 'completed' },
+    { label: 'Pending', value: 'pending' },
+    { label: 'Processing', value: 'processing' },
+    { label: 'Failed', value: 'failed' },
+];
 
 const Projects = () => {
     const navigate = useNavigate();
@@ -21,7 +31,11 @@ const Projects = () => {
     const [loading, setLoading] = useState(true);
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [deleting, setDeleting] = useState(false);
-    const [refreshKey, setRefreshKey] = useState(0);
+
+    // Filter states
+    const [statusFilter, setStatusFilter] = useState([]);
+    const [searchText, setSearchText] = useState('');
+    const [dateRange, setDateRange] = useState(null);
 
     const fetchJobs = async () => {
         try {
@@ -41,6 +55,36 @@ const Projects = () => {
         fetchJobs();
     }, []);
 
+    // Frontend filtering
+    const filteredJobs = useMemo(() => {
+        return jobs.filter((job) => {
+            // Status filter
+            if (statusFilter.length > 0 && !statusFilter.includes(job.status)) return false;
+
+            // Search filter (filename or job ID)
+            if (searchText.trim()) {
+                const term = searchText.toLowerCase();
+                const matchesFile = job.filenames?.some((f) => f.toLowerCase().includes(term));
+                const matchesId = job.job_id?.toLowerCase().includes(term);
+                if (!matchesFile && !matchesId) return false;
+            }
+
+            // Date range filter
+            if (dateRange?.[0] && dateRange?.[1]) {
+                const jobTime = new Date(job.created_at).getTime();
+                if (
+                    jobTime < dateRange[0].startOf('day').valueOf() ||
+                    jobTime > dateRange[1].endOf('day').valueOf()
+                )
+                    return false;
+            }
+
+            return true;
+        });
+    }, [jobs, statusFilter, searchText, dateRange]);
+
+    const hasActiveFilters = statusFilter.length > 0 || searchText || dateRange;
+
     const handleDelete = async () => {
         if (!deleteTarget) return;
         try {
@@ -51,13 +95,18 @@ const Projects = () => {
             if (!res.ok) throw new Error('Failed to delete project');
             message.success('Project deleted successfully');
             setDeleteTarget(null);
-            setRefreshKey((k) => k + 1);
             fetchJobs();
         } catch {
             message.error('Failed to delete project');
         } finally {
             setDeleting(false);
         }
+    };
+
+    const clearFilters = () => {
+        setStatusFilter([]);
+        setSearchText('');
+        setDateRange(null);
     };
 
     return (
@@ -111,17 +160,107 @@ const Projects = () => {
                 </div>
             </div>
 
+            {/* Filter Bar */}
+            <div className="bg-white rounded-xl p-4 mb-6 border border-gray-100 shadow-sm">
+                <div className="flex flex-wrap gap-3 items-center">
+                    {/* Search */}
+                    <div className="min-w-[200px] max-w-[300px] flex-1">
+                        <MyInput
+                            placeholder="Search filename or Job ID..."
+                            prefix={<SearchOutlined className="text-gray-400" />}
+                            allowClear
+                            value={searchText}
+                            onChange={(e) => setSearchText(e.target.value)}
+                        />
+                    </div>
+
+                    {/* Divider */}
+                    <div className="w-px h-8 bg-gray-200 hidden sm:block" />
+
+                    {/* Status Multi-Select */}
+                    <ConfigProvider
+                        theme={{
+                            components: {
+                                Select: {
+                                    activeBorderColor: 'rgb(var(--primary-color))',
+                                    hoverBorderColor: 'rgb(var(--tertiary-color))',
+                                    activeOutlineColor: 'rgba(var(--primary-color), 0.15)',
+                                    optionSelectedBg: 'rgba(var(--primary-color), 0.1)',
+                                    optionSelectedColor: 'rgb(var(--primary-color))',
+                                    colorPrimary: 'rgb(var(--primary-color))',
+                                    multipleItemBg: 'rgba(var(--primary-color), 0.1)',
+                                    multipleItemColorDisabled: 'rgb(var(--primary-color))',
+                                },
+                            },
+                        }}
+                    >
+                        <Select
+                            mode="multiple"
+                            allowClear
+                            placeholder={<span className="flex items-center gap-1.5"><FilterOutlined /> Status</span>}
+                            value={statusFilter}
+                            onChange={setStatusFilter}
+                            options={STATUS_OPTIONS}
+                            className="min-w-[160px] rounded-lg"
+                            maxTagCount="responsive"
+                        />
+                    </ConfigProvider>
+
+                    {/* Divider */}
+                    <div className="w-px h-8 bg-gray-200 hidden sm:block" />
+
+                    {/* Date Range */}
+                    <ConfigProvider
+                        theme={{
+                            components: {
+                                DatePicker: {
+                                    activeBorderColor: 'rgb(var(--primary-color))',
+                                    hoverBorderColor: 'rgb(var(--tertiary-color))',
+                                    activeShadow: '0 0 0 2px rgba(var(--primary-color), 0.15)',
+                                    colorPrimary: 'rgb(var(--primary-color))',
+                                },
+                            },
+                        }}
+                    >
+                        <DatePicker.RangePicker
+                            value={dateRange}
+                            onChange={setDateRange}
+                            className="rounded-lg"
+                            placeholder={['From', 'To']}
+                        />
+                    </ConfigProvider>
+
+                    {/* Results count + Clear */}
+                    <div className="flex items-center gap-3 ml-auto">
+                        {hasActiveFilters && (
+                            <button
+                                onClick={clearFilters}
+                                className="text-xs text-red-400 font-medium hover:text-red-500 transition-colors bg-transparent border-0 cursor-pointer"
+                            >
+                                Clear All
+                            </button>
+                        )}
+                        <span className="text-xs text-gray-400">
+                            {filteredJobs.length} of {jobs.length} jobs
+                        </span>
+                    </div>
+                </div>
+            </div>
+
             {/* Content */}
             {activeView === 'card' ? (
                 loading ? (
                     <div className="flex justify-center items-center py-20">
                         <Spin size="large" />
                     </div>
-                ) : jobs.length === 0 ? (
-                    <Empty description="No jobs found" className="py-20" />
+                ) : filteredJobs.length === 0 ? (
+                    <Empty
+                        description={hasActiveFilters ? 'No jobs match your filters' : 'No jobs found'}
+                        className="py-20"
+                    />
                 ) : (
                     <Row gutter={[16, 16]}>
-                        {jobs.map((job) => (
+                        {filteredJobs.map((job) => (
                             <Col xs={24} sm={12} lg={8} xl={6} key={job.job_id}>
                                 <ProjectCard job={job} onDelete={setDeleteTarget} />
                             </Col>
@@ -129,7 +268,12 @@ const Projects = () => {
                     </Row>
                 )
             ) : (
-                <JobsTable key={refreshKey} showCard={true} title="All Jobs" onDelete={setDeleteTarget} />
+                <JobsTable
+                    showCard={true}
+                    title={`All Jobs${hasActiveFilters ? ` (${filteredJobs.length} of ${jobs.length})` : ''}`}
+                    onDelete={setDeleteTarget}
+                    data={loading ? null : filteredJobs}
+                />
             )}
 
             <DeleteConfirmModal
