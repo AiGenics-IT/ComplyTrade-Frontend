@@ -17,6 +17,7 @@ import 'react-pdf/dist/Page/TextLayer.css';
 pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
 // pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
 
+
 // In-memory cache for PDF files
 const pdfCache = new Map();
 
