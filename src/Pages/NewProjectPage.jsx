@@ -61,6 +61,24 @@ const CreateNewProject = () => {
     const [logs, setLogs] = useState([]);
     const [jobFiles, setJobFiles] = useState([]);
     const lastLogCountRef = useRef(0);
+    const [elapsedSeconds, setElapsedSeconds] = useState(0);
+    const [timerRunning, setTimerRunning] = useState(false);
+    const [finalElapsed, setFinalElapsed] = useState(null);
+
+    // Elapsed time timer
+    useEffect(() => {
+        if (!timerRunning) return;
+        const interval = setInterval(() => {
+            setElapsedSeconds((prev) => prev + 1);
+        }, 1000);
+        return () => clearInterval(interval);
+    }, [timerRunning]);
+
+    const formatElapsedTime = (totalSeconds) => {
+        const mins = Math.floor(totalSeconds / 60);
+        const secs = totalSeconds % 60;
+        return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    };
 
     // Status polling
     useEffect(() => {
@@ -96,9 +114,13 @@ const CreateNewProject = () => {
                 if (data.status === 'completed') {
                     setProgress(100);
                     setProgressLabel('Complete');
+                    setTimerRunning(false);
+                    setFinalElapsed(elapsedSeconds);
                     clearInterval(interval);
                     navigate(`/projects/${jobId}`);
                 } else if (data.status === 'failed') {
+                    setTimerRunning(false);
+                    setFinalElapsed(elapsedSeconds);
                     clearInterval(interval);
                     setProcessing(false);
                     message.error(data.message || 'Processing failed');
@@ -142,6 +164,9 @@ const CreateNewProject = () => {
         setResults(null);
         setLogs([]);
         lastLogCountRef.current = 0;
+        setElapsedSeconds(0);
+        setTimerRunning(true);
+        setFinalElapsed(null);
 
         try {
             const response = await fetch(`${API_BASE}/api/upload`, {
@@ -160,6 +185,8 @@ const CreateNewProject = () => {
         } catch (error) {
             message.error('Upload failed: ' + error.message);
             setProcessing(false);
+            setTimerRunning(false);
+            setFinalElapsed(elapsedSeconds);
         }
     };
 
@@ -174,6 +201,9 @@ const CreateNewProject = () => {
         setLogs([]);
         setJobFiles([]);
         lastLogCountRef.current = 0;
+        setElapsedSeconds(0);
+        setTimerRunning(false);
+        setFinalElapsed(null);
     };
 
     const formatFileSize = (bytes) => {
@@ -216,12 +246,23 @@ const CreateNewProject = () => {
                         Upload Letter of Credit documents and amendments for automatic processing
                     </p>
                 </div>
-                <MyButton
-                    icon={<QuestionCircleOutlined />}
-                    onClick={() => setShowHowItWorks(true)}
-                >
-                    How It Works
-                </MyButton>
+                <div className="flex items-center gap-3">
+                    {(timerRunning || finalElapsed !== null) && (
+                        <Tag
+                            icon={timerRunning ? <LoadingOutlined spin /> : <ClockCircleOutlined />}
+                            color={timerRunning ? 'processing' : 'success'}
+                            className="text-base px-3 py-1 m-0"
+                        >
+                            {formatElapsedTime(finalElapsed !== null ? finalElapsed : elapsedSeconds)}
+                        </Tag>
+                    )}
+                    <MyButton
+                        icon={<QuestionCircleOutlined />}
+                        onClick={() => setShowHowItWorks(true)}
+                    >
+                        How It Works
+                    </MyButton>
+                </div>
             </div>
 
             <Row gutter={24}>
