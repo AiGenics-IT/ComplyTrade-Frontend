@@ -119,10 +119,29 @@ const HighlightText = ({ text, search }) => {
     );
 };
 
-// ─── Helper: check if document matches search ───
+// ─── Helper: check if document matches search (only visible text) ───
 const docMatchesSearch = (doc, term) => {
     if (!term.trim()) return true;
-    return JSON.stringify(doc).toLowerCase().includes(term.trim().toLowerCase());
+    const t = term.trim().toLowerCase();
+    const SKIP = new Set(['stamps', 'seals', 'signatures', 'copy_indicators', 'logos', 'stamps_per_page', 'copy_reason', 'copy_confidence', 'classification_method', 'classification_confidence']);
+
+    const check = (val, key) => {
+        if (key && SKIP.has(key)) return false;
+        if (typeof val === 'string') return val.toLowerCase().includes(t);
+        if (typeof val === 'number') return String(val).includes(t);
+        if (Array.isArray(val)) return val.some(item => check(item));
+        if (val && typeof val === 'object') return Object.entries(val).some(([k, v]) => check(v, k));
+        return false;
+    };
+    return check(doc);
+};
+
+// ─── Helper: detect stringified Python/JSON arrays/objects ───
+const looksLikeSerialized = (val) => {
+    if (typeof val !== 'string') return false;
+    const t = val.trim();
+    return (t.startsWith('[{') || t.startsWith("['") || t.startsWith('[\"')
+        || (t.startsWith('{') && t.endsWith('}')));
 };
 
 // ─── Helper: get page count from page_reference ───
@@ -370,7 +389,9 @@ const ProjectDetailsPage = () => {
 
     // ─── Render a key-value info box ───
     const renderInfoBox = (label, value, icon) => {
-        if (!value) return null;
+        if (value === null || value === undefined || value === '') return null;
+        // Skip objects/arrays and stringified Python lists/dicts
+        if (typeof value === 'object' || looksLikeSerialized(value)) return null;
         return (
             <div className="p-3 bg-primary/5 rounded-lg border border-primary/20">
                 <div className="flex items-center gap-2 mb-1">
@@ -422,9 +443,18 @@ const ProjectDetailsPage = () => {
         const data = doc.data || {};
         const fieldsExpanded = expandedSections[`lc-${index}-fields`];
 
-        // Collect all data fields for display
-        const displayFields = Object.entries(data).filter(([key]) =>
-            !['document_category', 'document_type', 'classification_confidence', 'has_stamps', 'stamp_details', 'swift_format', 'text_preview', 'classification_method'].includes(key)
+        // Collect all data fields for display (exclude meta keys + arrays/objects)
+        const EXCLUDED_KEYS = new Set([
+            'document_category', 'document_type', 'classification_confidence',
+            'has_stamps', 'stamp_details', 'swift_format', 'text_preview',
+            'classification_method', 'stamps', 'seals', 'signatures',
+            'copy_indicators', 'logos', 'stamps_per_page', 'amendment_changes',
+            'copy_status', 'copy_label', 'copy_confidence', 'copy_reason',
+            'document_title', 'has_signatures', 'marking_status',
+        ]);
+        const displayFields = Object.entries(data).filter(([key, value]) =>
+            !EXCLUDED_KEYS.has(key) && value !== null && value !== undefined
+            && typeof value !== 'object' && !looksLikeSerialized(value)
         );
 
         return (
@@ -497,14 +527,14 @@ const ProjectDetailsPage = () => {
                         <Divider orientation="left" className="!border-primary !text-primary font-semibold !mb-3">
                             LC Fields ({displayFields.length})
                         </Divider>
-                        <Descriptions bordered size="small" column={1}>
+                        <Descriptions bordered size="small" column={1} labelStyle={{ minWidth: 250 }}>
                             {displayFields.slice(0, fieldsExpanded ? undefined : 10).map(([key, value]) => (
                                 <Descriptions.Item
                                     key={key}
                                     label={<Text strong className="text-xs">{key.replace(/_/g, ' ')}</Text>}
                                 >
                                     <Paragraph className="!mb-0 text-xs" ellipsis={categorySearch ? false : { rows: 2, expandable: true }}>
-                                        <HighlightText text={typeof value === 'object' ? JSON.stringify(value) : String(value)} search={categorySearch} />
+                                        <HighlightText text={String(value)} search={categorySearch} />
                                     </Paragraph>
                                 </Descriptions.Item>
                             ))}
@@ -767,7 +797,7 @@ const ProjectDetailsPage = () => {
                             Source: <HighlightText text={doc.source_file} search={categorySearch} />
                         </Text>
                         {data.text_preview && (
-                            <Paragraph className="!mb-0 text-xs text-gray-500" ellipsis={categorySearch ? false : { rows: 2, expandable: true }}>
+                            <Paragraph className="!mb-0 text-sm text-gray-500" ellipsis={categorySearch ? false : { rows: 2, expandable: true }}>
                                 <HighlightText text={data.text_preview} search={categorySearch} />
                             </Paragraph>
                         )}
@@ -820,10 +850,10 @@ const ProjectDetailsPage = () => {
                 )}
 
                 {/* Copy reason */}
-                {copyReason && (
+                {copyReason && typeof copyReason === 'string' && (
                     <div className="mt-2">
                         <Text className="text-[11px] text-gray-400">Copy detection: </Text>
-                        <Text className="text-[11px] text-gray-500">{String(copyReason).substring(0, 150)}</Text>
+                        <Text className="text-[11px] text-gray-500">{copyReason.substring(0, 150)}</Text>
                     </div>
                 )}
 
@@ -884,9 +914,16 @@ const ProjectDetailsPage = () => {
     const renderConsolidatedLCCard = (doc, index) => {
         const fields = doc.consolidated_fields || {};
 
-        // Gather simple fields (non-array)
+        // Gather simple fields (non-array, with primitive value, no serialized data)
+        const CONSOLIDATED_SKIP = new Set([
+            'amendment_changes', 'stamps', 'seals', 'signatures',
+            'copy_indicators', 'logos', 'stamps_per_page', 'Description_of_Goods',
+        ]);
         const simpleFields = Object.entries(fields).filter(
-            ([, val]) => !Array.isArray(val) && typeof val === 'object' && val !== null && 'value' in val
+            ([key, val]) => !CONSOLIDATED_SKIP.has(key)
+                && !Array.isArray(val) && typeof val === 'object' && val !== null
+                && 'value' in val && typeof val.value !== 'object'
+                && !looksLikeSerialized(val.value)
         );
         // Array fields
         const descriptionOfGoods = fields.Description_of_Goods || [];

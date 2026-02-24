@@ -234,8 +234,41 @@ const CreateNewProject = () => {
         return colors[status.status] || 'default';
     };
 
+    const displayedElapsed = finalElapsed !== null ? finalElapsed : elapsedSeconds;
+    const isDone = finalElapsed !== null && !timerRunning;
+
     return (
-        <div className="p-6 bg-gray-50 min-h-screen">
+        <div className="bg-gray-50 min-h-screen relative">
+            {/* Floating Processing Toast */}
+            {(timerRunning || finalElapsed !== null) && (
+                <div className="fixed top-2 right-4 z-50 w-[360px] rounded-2xl bg-white shadow-xl border border-gray-100 overflow-hidden">
+                    <div className="h-1 bg-gradient-to-r from-primary to-tertiary" />
+                    <div className="flex items-center gap-3 px-4 py-3.5">
+                        <div className={`flex items-center justify-center w-9 h-9 rounded-xl flex-shrink-0 ${isDone ? 'bg-primary' : 'bg-primary/10'}`}>
+                            {isDone
+                                ? <CheckCircleOutlined className="text-base !text-textPrimary" />
+                                : <LoadingOutlined className="text-base text-primary" />
+                            }
+                        </div>
+                        <div className="flex-1 min-w-0">
+                            <div className="text-sm font-semibold text-gray-800 leading-tight">
+                                {isDone ? 'Processing Complete!' : 'Processing in progress'}
+                            </div>
+                            <div className="text-xs text-gray-400 mt-0.5">
+                                {isDone ? 'Redirecting to results...' : 'Please keep this page open'}
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary/10 flex-shrink-0">
+                            <ClockCircleOutlined className="text-primary text-xs" />
+                            <span className="font-mono text-sm font-bold text-primary">
+                                {formatElapsedTime(displayedElapsed)}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            <div className="p-6">
             {/* Header */}
             <div className="flex justify-between items-center mb-8">
                 <div>
@@ -246,23 +279,12 @@ const CreateNewProject = () => {
                         Upload Letter of Credit documents and amendments for automatic processing
                     </p>
                 </div>
-                <div className="flex items-center gap-3">
-                    {(timerRunning || finalElapsed !== null) && (
-                        <Tag
-                            icon={timerRunning ? <LoadingOutlined spin /> : <ClockCircleOutlined />}
-                            color={timerRunning ? 'processing' : 'success'}
-                            className="text-base px-3 py-1 m-0"
-                        >
-                            {formatElapsedTime(finalElapsed !== null ? finalElapsed : elapsedSeconds)}
-                        </Tag>
-                    )}
-                    <MyButton
-                        icon={<QuestionCircleOutlined />}
-                        onClick={() => setShowHowItWorks(true)}
-                    >
-                        How It Works
-                    </MyButton>
-                </div>
+                <MyButton
+                    icon={<QuestionCircleOutlined />}
+                    onClick={() => setShowHowItWorks(true)}
+                >
+                    How It Works
+                </MyButton>
             </div>
 
             <Row gutter={24}>
@@ -400,29 +422,6 @@ const CreateNewProject = () => {
 
                                     {/* Processing Log */}
                                     <ProcessingLog logs={logs} />
-
-                                    {/* Files in This Job */}
-                                    {jobFiles.length > 0 && (
-                                        <div className="mt-4 p-4 bg-gray-50 rounded-lg border border-gray-200">
-                                            <h4 className="text-sm font-semibold text-primary mb-2 flex items-center gap-2">
-                                                <FileTextOutlined /> Files in This Job
-                                            </h4>
-                                            <div className="flex flex-wrap gap-2">
-                                                {jobFiles.map((name, i) => (
-                                                    <span
-                                                        key={i}
-                                                        className="inline-flex items-center gap-1.5 bg-primary/10 text-primary px-3 py-1 rounded-full text-xs font-medium"
-                                                    >
-                                                        <FileTextOutlined className="text-[10px]" />
-                                                        {name}
-                                                    </span>
-                                                ))}
-                                            </div>
-                                            <div className="text-xs text-gray-400 mt-2">
-                                                Total: {jobFiles.length} file(s) in this job
-                                            </div>
-                                        </div>
-                                    )}
                                 </div>
                             )}
 
@@ -564,6 +563,7 @@ const CreateNewProject = () => {
                 open={showHowItWorks}
                 onClose={() => setShowHowItWorks(false)}
             />
+            </div>
         </div>
     );
 };
