@@ -28,6 +28,7 @@ import {
 import { useSelector } from 'react-redux';
 import { getUser } from '../slices/userSlice';
 import { ADMIN_ROLE } from '../utils/roles';
+import MyButton from '../Components/Button/MyButton';
 
 const { TextArea } = Input;
 const { Option } = Select;
@@ -345,7 +346,7 @@ const SupportAndHelp = () => {
               {isAdmin ? 'Manage all support tickets' : 'Create and track your support tickets'}
             </p>
           </div>
-          <Button
+          <MyButton
             type="primary"
             size="large"
             icon={<PlusOutlined />}
@@ -353,7 +354,7 @@ const SupportAndHelp = () => {
             className="bg-primary border-primary hover:bg-primary/90"
           >
             Create Ticket
-          </Button>
+          </MyButton>
         </div>
       </div>
 

@@ -4,6 +4,7 @@ import { DownloadOutlined } from '@ant-design/icons';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
+import MyButton from '../Button/MyButton';
 
 // Configure PDF.js worker
 pdfjs.GlobalWorkerOptions.workerSrc = import.meta.env.DEV
@@ -39,9 +40,9 @@ const PDFViewerModal = ({ visible, onClose, document: doc, jobId }) => {
     }, [visible, doc]);
 
     // Parse page reference to get start and end pages
-    // Handles: "2", "7-12", "43-49", "7-12 (consolidated)"
+    // Handles: "2", "7-12", "43-49", "7-12 (consolidated)", or missing (show all)
     const getPageRange = () => {
-        if (!doc?.page_reference) return { start: 1, end: 1 };
+        if (!doc?.page_reference) return { start: 1, end: null };
 
         // Remove any parenthetical text like "(consolidated)"
         const ref = doc.page_reference.toString().replace(/\s*\(.*\)\s*/, '').trim();
@@ -58,7 +59,7 @@ const PDFViewerModal = ({ visible, onClose, document: doc, jobId }) => {
             return { start: page, end: page };
         }
 
-        return { start: 1, end: 1 };
+        return { start: 1, end: null };
     };
 
     const loadPDF = async () => {
@@ -151,9 +152,11 @@ const PDFViewerModal = ({ visible, onClose, document: doc, jobId }) => {
         }
     };
 
-    const effectiveEnd = numPages ? Math.min(pageRange.end, numPages) : pageRange.end;
-    const isMultiPage = pageRange.start !== pageRange.end;
-    const totalPagesInRange = effectiveEnd - pageRange.start + 1;
+    const effectiveEnd = numPages
+        ? (pageRange.end ? Math.min(pageRange.end, numPages) : numPages)
+        : pageRange.end;
+    const isMultiPage = pageRange.end === null || pageRange.start !== pageRange.end;
+    const totalPagesInRange = effectiveEnd ? effectiveEnd - pageRange.start + 1 : 0;
 
     return (
         <Modal
@@ -162,9 +165,13 @@ const PDFViewerModal = ({ visible, onClose, document: doc, jobId }) => {
                     <span className="text-primary font-semibold">📄 PDF Viewer</span>
                     {doc && (
                         <span className="text-sm text-gray-500">
-                            {doc.object_type || doc.data?.document_type} • Pages {pageRange.start}
-                            {isMultiPage && `-${pageRange.end}`}
-                            {numPages && ` • ${totalPagesInRange} page${totalPagesInRange > 1 ? 's' : ''}`}
+                            {doc.object_type || doc.data?.document_type}
+                            {numPages
+                                ? ` • ${totalPagesInRange} page${totalPagesInRange > 1 ? 's' : ''}`
+                                : pageRange.end
+                                    ? (isMultiPage ? ` • Pages ${pageRange.start}-${pageRange.end}` : ` • Page ${pageRange.start}`)
+                                    : ''
+                            }
                         </span>
                     )}
                 </Space>
@@ -176,19 +183,21 @@ const PDFViewerModal = ({ visible, onClose, document: doc, jobId }) => {
             styles={{ body: { height: 'calc(100vh - 160px)', overflowY: 'auto', padding: 12 } }}
             destroyOnClose={true}
             footer={[
-                <Button key="close" onClick={handleClose}>
-                    Close
-                </Button>,
-                <Button
-                    key="download"
-                    type="primary"
-                    icon={<DownloadOutlined />}
-                    onClick={handleDownload}
-                    disabled={!pdfUrl}
-                    className="bg-primary border-primary hover:bg-primary/90"
-                >
-                    Download PDF
-                </Button>,
+                <div className='flex justify-end gap-2'>
+                    <Button key="close" onClick={handleClose}>
+                        Close
+                    </Button>
+                    <MyButton
+                        onClick={handleDownload}
+                        disabled={!pdfUrl}
+                        className="py-[5px] bg-primary border-primary hover:bg-primary/90"
+                    >
+                        <DownloadOutlined />
+                        <span>
+                            Download PDF
+                        </span>
+                    </MyButton>
+                </div>
             ]}
         >
             {/* Error */}

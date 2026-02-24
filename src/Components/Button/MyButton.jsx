@@ -1,5 +1,5 @@
 
-const MyButton = ({ children, className, onClick = () => {}, disabled=false, ...rest }) => {
+const MyButton = ({ children,icon, className, onClick = () => {}, disabled=false, ...rest }) => {
   return (
     <button 
         {...rest}
@@ -13,7 +13,12 @@ const MyButton = ({ children, className, onClick = () => {}, disabled=false, ...
             ${className}
         `}
     >
-      {children}
+      {icon && <span>
+        {icon}
+      </span>}
+      <span>
+        {children}
+      </span>
     </button>
   );
 };

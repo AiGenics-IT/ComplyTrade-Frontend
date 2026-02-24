@@ -31,6 +31,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import MyButton from '../Components/Button/MyButton';
 import { RULESET_OPTIONS } from '../utils';
 import MyCheckbox from '../Components/Checkbox/MyCheckbox';
+import PDFViewerModal from '../Components/pdf/PDFViewerModal';
 
 const { TextArea } = Input;
 
@@ -115,6 +116,10 @@ const ChecklistPage = () => {
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [editingIndex, setEditingIndex] = useState(null);
   const [editForm, setEditForm] = useState({ type: '47A', clauseNumber: '', text: '' });
+
+  // Report PDF modal
+  const [reportModalVisible, setReportModalVisible] = useState(false);
+  const [reportDoc, setReportDoc] = useState(null);
 
   const progressEndRef = useRef(null);
 
@@ -341,6 +346,12 @@ const ChecklistPage = () => {
     }
   };
 
+  const isTimeoutError = (err, res) => {
+    if (res && (res.status === 408 || res.status === 504 || res.status === 502 || res.status === 503)) return true;
+    const msg = (err?.message || '').toLowerCase();
+    return msg.includes('timeout') || msg.includes('timed out') || msg.includes('network') || msg.includes('failed to fetch') || msg.includes('aborted');
+  };
+
   const runVerification = async () => {
     const lcNum = lcData?.lc_number;
     if (!lcNum) return;
@@ -349,35 +360,65 @@ const ChecklistPage = () => {
     setProgressLogs(['Starting verification...']);
     setShowProgress(true);
 
-    try {
-      const body = selectedRulesets.length > 0
-        ? JSON.stringify({ rulesets: selectedRulesets })
-        : JSON.stringify({});
+    const MAX_RETRIES = 3;
+    let attempt = 0;
+    let lastError = null;
 
-      setProgressLogs((prev) => [
-        ...prev,
-        `Rulesets: ${selectedRulesets.length > 0 ? selectedRulesets.join(', ') : 'auto-detect from 40E'}`,
-      ]);
+    const body = selectedRulesets.length > 0
+      ? JSON.stringify({ rulesets: selectedRulesets })
+      : JSON.stringify({});
 
-      const res = await fetch(`${API_BASE}/api/verify/${jobId}/${lcNum}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body,
-      });
-      if (!res.ok) {
-        const e = await res.json().catch(() => ({}));
-        throw new Error(e.error || `Server ${res.status}`);
+    setProgressLogs((prev) => [
+      ...prev,
+      `Rulesets: ${selectedRulesets.length > 0 ? selectedRulesets.join(', ') : 'auto-detect from 40E'}`,
+    ]);
+
+    while (attempt < MAX_RETRIES) {
+      attempt++;
+      try {
+        if (attempt > 1) {
+          setProgressLogs((prev) => [...prev, `Retry attempt ${attempt}/${MAX_RETRIES}...`]);
+        }
+
+        const res = await fetch(`${API_BASE}/api/verify/${jobId}/${lcNum}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body,
+        });
+        if (!res.ok) {
+          const e = await res.json().catch(() => ({}));
+          const err = new Error(e.error || `Server ${res.status}`);
+          if (isTimeoutError(err, res) && attempt < MAX_RETRIES) {
+            lastError = err;
+            setProgressLogs((prev) => [...prev, `Timeout error (attempt ${attempt}/${MAX_RETRIES}): ${err.message}`]);
+            await new Promise((r) => setTimeout(r, 2000 * attempt));
+            continue;
+          }
+          throw err;
+        }
+        const data = await res.json();
+        const vId = data.verification_id;
+        setVerificationId(vId);
+        setProgressLogs((prev) => [...prev, `ID: ${vId.substring(0, 8)}...`]);
+
+        await pollVerification(vId);
+        return;
+      } catch (err) {
+        lastError = err;
+        if (isTimeoutError(err, null) && attempt < MAX_RETRIES) {
+          setProgressLogs((prev) => [...prev, `Timeout error (attempt ${attempt}/${MAX_RETRIES}): ${err.message}`]);
+          await new Promise((r) => setTimeout(r, 2000 * attempt));
+          continue;
+        }
+        setProgressLogs((prev) => [...prev, `Error: ${err.message}`]);
+        setVerifying(false);
+        return;
       }
-      const data = await res.json();
-      const vId = data.verification_id;
-      setVerificationId(vId);
-      setProgressLogs((prev) => [...prev, `ID: ${vId.substring(0, 8)}...`]);
-
-      await pollVerification(vId);
-    } catch (err) {
-      setProgressLogs((prev) => [...prev, `Error: ${err.message}`]);
-      setVerifying(false);
     }
+
+    // All retries exhausted
+    setProgressLogs((prev) => [...prev, `Error: All ${MAX_RETRIES} attempts failed. ${lastError?.message || 'Timeout'}`]);
+    setVerifying(false);
   };
 
   const pollVerification = async (id) => {
@@ -443,28 +484,14 @@ const ChecklistPage = () => {
   // DOWNLOAD REPORT
   // ════════════════════════════════════════════
 
-  const downloadReport = async () => {
+  const viewReport = () => {
     const lcNum = lcData?.lc_number;
     if (!lcNum) return;
-    try {
-      const res = await fetch(`${API_BASE}/api/report/${jobId}/${lcNum}`);
-      if (!res.ok) {
-        const e = await res.json().catch(() => ({}));
-        message.error(e.error || 'Failed to generate report');
-        return;
-      }
-      const blob = await res.blob();
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `${lcNum}_compliance_report.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(a.href);
-      message.success('Report downloaded');
-    } catch (err) {
-      message.error('Download failed: ' + err.message);
-    }
+    setReportDoc({
+      download_url: `/api/report/${jobId}/${lcNum}`,
+      object_type: 'Compliance Report',
+    });
+    setReportModalVisible(true);
   };
 
   // ════════════════════════════════════════════
@@ -512,6 +539,7 @@ const ChecklistPage = () => {
     return points.filter((p) => {
       if (filter === 'all') return true;
       if (filter === 'amended') return p.amended;
+      if (filter === 'compliant') return p.verification?.status === 'compliant';
       if (filter === 'fail') return p.verification?.status === 'non_compliant';
       if (filter === 'review') return p.verification?.status === 'review_required';
       return p.type === filter;
@@ -519,12 +547,13 @@ const ChecklistPage = () => {
   };
 
   const getFilterCounts = () => {
-    const c = { all: points.length, '46A': 0, '47A': 0, '45A': 0, amended: 0, fail: 0, review: 0 };
+    const c = { all: points.length, '46A': 0, '47A': 0, '45A': 0, amended: 0, compliant: 0, fail: 0, review: 0 };
     points.forEach((p) => {
       if (p.type === '46A') c['46A']++;
       if (p.type === '47A') c['47A']++;
       if (p.type === '45A') c['45A']++;
       if (p.amended) c.amended++;
+      if (p.verification?.status === 'compliant') c.compliant++;
       if (p.verification?.status === 'non_compliant') c.fail++;
       if (p.verification?.status === 'review_required') c.review++;
     });
@@ -658,12 +687,13 @@ const ChecklistPage = () => {
     ['47A', `47A Conditions (${filterCounts['47A']})`],
     ...(filterCounts['45A'] > 0 ? [['45A', `45A Goods (${filterCounts['45A']})`]] : []),
     ...(filterCounts.amended > 0 ? [['amended', `Amended (${filterCounts.amended})`]] : []),
-    ...(filterCounts.fail > 0 ? [['fail', `Failed (${filterCounts.fail})`]] : []),
-    ...(filterCounts.review > 0 ? [['review', `Review (${filterCounts.review})`]] : []),
+    ['compliant', `Compliant (${filterCounts.compliant})`],
+    ['fail', `Non-Compliant (${filterCounts.fail})`],
+    ['review', `Need Review (${filterCounts.review})`],
   ];
 
   return (
-    <div className="min-h-screen p-4 bg-gray-50">
+    <div className="min-h-screen">
       <div className="max-w-[1500px] mx-auto flex flex-col" style={{ height: 'calc(100vh - 32px)' }}>
 
         {/* ─── Header ─── */}
@@ -691,7 +721,7 @@ const ChecklistPage = () => {
             <div className="flex items-center gap-2">
               {vs && (
                 <button
-                  onClick={downloadReport}
+                  onClick={viewReport}
                   className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium border border-gray-200 text-gray-600 bg-white hover:border-primary hover:text-primary cursor-pointer transition-all"
                 >
                   <DownloadOutlined /> Report
@@ -828,19 +858,31 @@ const ChecklistPage = () => {
 
             {/* Filter bar */}
             <div className="px-3 py-2 border-b border-gray-100 flex gap-1.5 flex-wrap">
-              {filterOptions.map(([key, label]) => (
-                <button
-                  key={key}
-                  onClick={() => setFilter(key)}
-                  className={`px-2.5 py-1 rounded-full border text-xs font-medium transition-all cursor-pointer ${
-                    filter === key
-                      ? 'bg-primary text-white border-primary'
-                      : 'bg-white border-gray-200 text-gray-600 hover:border-primary hover:text-primary'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+              {filterOptions.map(([key, label]) => {
+                const statusColors = {
+                  compliant: 'bg-green-50 border-green-300 text-green-700 hover:bg-green-100',
+                  fail: 'bg-red-50 border-red-300 text-red-700 hover:bg-red-100',
+                  review: 'bg-orange-50 border-orange-300 text-orange-700 hover:bg-orange-100',
+                };
+                const activeColors = {
+                  compliant: 'bg-green-600 text-white border-green-600',
+                  fail: 'bg-red-600 text-white border-red-600',
+                  review: 'bg-orange-500 text-white border-orange-500',
+                };
+                return (
+                  <button
+                    key={key}
+                    onClick={() => setFilter(key)}
+                    className={`px-2.5 py-1 rounded-full border text-xs font-medium transition-all cursor-pointer ${
+                      filter === key
+                        ? (activeColors[key] || 'bg-primary text-white border-primary')
+                        : (statusColors[key] || 'bg-white border-gray-200 text-gray-600 hover:border-primary hover:text-primary')
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Clause list */}
@@ -1440,6 +1482,14 @@ const ChecklistPage = () => {
           </div>
         </div>
       </Modal>
+
+      {/* Report PDF Modal */}
+      <PDFViewerModal
+        visible={reportModalVisible}
+        onClose={() => setReportModalVisible(false)}
+        document={reportDoc}
+        jobId={jobId}
+      />
     </div>
   );
 };
