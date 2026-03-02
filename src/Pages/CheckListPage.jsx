@@ -121,6 +121,12 @@ const ChecklistPage = () => {
   const [reportModalVisible, setReportModalVisible] = useState(false);
   const [reportDoc, setReportDoc] = useState(null);
 
+  // Warnings & documents from API (for LC mismatch etc.)
+  const [warnings, setWarnings] = useState([]);
+  const [documents, setDocuments] = useState([]);
+  const [amendmentsSummary, setAmendmentsSummary] = useState([]);
+  const [amendmentsRejected, setAmendmentsRejected] = useState(0);
+
   const progressEndRef = useRef(null);
 
   // Scroll progress log to bottom
@@ -164,8 +170,16 @@ const ChecklistPage = () => {
         }
       }
 
+      // Store warnings & documents from response
+      setWarnings(data.warnings || []);
+      setDocuments(data.documents || []);
+
       if (lc) {
         setLcData(lc);
+
+        // Store amendment info
+        setAmendmentsSummary(lc.amendments_summary || []);
+        setAmendmentsRejected(lc.amendments_rejected || 0);
 
         // Build simple fields map
         const cf = lc.consolidated_fields || {};
@@ -508,13 +522,50 @@ const ChecklistPage = () => {
 
   const selectPoint = (index) => setSelectedIndex(index);
 
+  // Find sibling points in the same clause (same clause number + same swift field)
+  const getClauseSiblings = (index) => {
+    const p = points[index];
+    if (!p.clauseNumber) return [index];
+    const siblings = [];
+    points.forEach((pt, j) => {
+      if (pt.clauseNumber === p.clauseNumber && pt.type === p.type) siblings.push(j);
+    });
+    return siblings.length > 1 ? siblings : [index];
+  };
+
   const markVerified = (index) => {
+    const note = notes[index] || '';
+    const targets = getClauseSiblings(index);
     setPoints((prev) => {
       const updated = [...prev];
-      updated[index] = { ...updated[index], checked: true };
+      targets.forEach((idx) => {
+        updated[idx] = { ...updated[idx], checked: true };
+        // Update verification status if exists
+        if (updated[idx].verification) {
+          updated[idx] = {
+            ...updated[idx],
+            verification: {
+              ...updated[idx].verification,
+              status: 'compliant',
+              summary: note.trim() ? `Auditor: ${note.trim()}` : 'Manually marked compliant by auditor',
+              checks: (updated[idx].verification.checks || []).map((c) => ({
+                ...c,
+                status: c.status === 'fail' || c.status === 'warning' ? 'pass' : c.status,
+                detail: c.detail.includes('[Auditor override]') ? c.detail : `${c.detail} [Auditor override]`,
+              })),
+              rule_checks: (updated[idx].verification.rule_checks || []).map((c) => ({
+                ...c,
+                status: c.status === 'fail' || c.status === 'warning' ? 'pass' : c.status,
+                detail: c.detail.includes('[Auditor override]') ? c.detail : `${c.detail} [Auditor override]`,
+              })),
+            },
+          };
+        }
+      });
       return updated;
     });
-    message.success('Marked as verified by auditor');
+    const cnt = targets.length > 1 ? ` (${targets.length} points in clause)` : '';
+    message.success(`Marked as COMPLIANT by auditor${cnt}`);
   };
 
   const flagDiscrepancy = (index) => {
@@ -523,12 +574,30 @@ const ChecklistPage = () => {
       message.warning('Please add a note describing the discrepancy before flagging.');
       return;
     }
+    const targets = getClauseSiblings(index);
     setPoints((prev) => {
       const updated = [...prev];
-      updated[index] = { ...updated[index], checked: false };
+      targets.forEach((idx) => {
+        updated[idx] = { ...updated[idx], checked: false };
+        if (updated[idx].verification) {
+          updated[idx] = {
+            ...updated[idx],
+            verification: {
+              ...updated[idx].verification,
+              status: 'non_compliant',
+              summary: `Auditor flagged: ${note.trim()}`,
+            },
+          };
+        }
+      });
       return updated;
     });
-    message.error('Discrepancy flagged');
+    // Copy note to all sibling points
+    const newNotes = { ...notes };
+    targets.forEach((idx) => { newNotes[idx] = note; });
+    setNotes(newNotes);
+    const cnt = targets.length > 1 ? ` (${targets.length} points in clause)` : '';
+    message.error(`Flagged as NON-COMPLIANT by auditor${cnt}`);
   };
 
   // ════════════════════════════════════════════
@@ -846,7 +915,7 @@ const ChecklistPage = () => {
         <div className="flex flex-1 overflow-hidden border-x border-b border-gray-200 rounded-b-2xl bg-white">
 
           {/* ── Left Pane ── */}
-          <div className="w-[36%] flex flex-col border-r border-gray-200">
+          <div className="w-[36%] flex flex-col border-r border-gray-200 min-h-0">
 
             {/* Left header */}
             <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
@@ -887,6 +956,73 @@ const ChecklistPage = () => {
 
             {/* Clause list */}
             <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
+
+              {/* LC Mismatch Banner */}
+              {(() => {
+                const mmWarnings = warnings.filter((w) => w.code === 'lc_number_mismatch');
+                if (!mmWarnings.length) return null;
+                return (
+                  <div className="mb-2 p-3 bg-gradient-to-r from-red-50 to-red-100 border-2 border-red-300 rounded-lg text-sm">
+                    <div className="font-bold text-red-600 text-xs mb-2 flex items-center gap-1.5">
+                      <ExclamationCircleOutlined /> LC NUMBER MISMATCH DETECTED
+                    </div>
+                    {mmWarnings.map((w, wi) => (
+                      <div key={wi}>
+                        <div className="text-xs text-red-700 mb-1.5">
+                          {(w.mismatched_documents || []).length} document(s) reference a different LC:
+                        </div>
+                        {(w.mismatched_documents || []).map((d, di) => (
+                          <div
+                            key={di}
+                            className="flex items-center gap-1.5 px-2 py-1 bg-white border border-red-200 rounded mb-1 text-xs"
+                          >
+                            <span className="font-bold text-red-800 min-w-[100px]">{d.document_type}</span>
+                            <span className="text-gray-500">pg {d.page_reference}</span>
+                            <span className="text-gray-400">&rarr;</span>
+                            <span className="font-bold text-red-600 font-mono">{d.referenced_lc}</span>
+                            <span className="text-gray-500 text-[11px]">(expected: {d.expected_lc})</span>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+
+              {/* Amendment Status Bar */}
+              {(() => {
+                const hasRejected = amendmentsSummary.some((a) => a.status === 'REJECTED');
+                if (!hasRejected) return null;
+                return (
+                  <div className="mb-2 p-2.5 bg-white border border-gray-200 rounded-lg">
+                    <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">
+                      Amendment Status
+                    </div>
+                    {amendmentsSummary.map((a, ai) => {
+                      const isRejected = a.status === 'REJECTED';
+                      return (
+                        <div
+                          key={ai}
+                          className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs mb-1 ${
+                            isRejected ? 'bg-red-50 text-red-600' : 'bg-green-50 text-green-600'
+                          }`}
+                        >
+                          <span className="font-bold text-sm">{isRejected ? '✗' : '✓'}</span>
+                          <span className="font-bold">#{a.amendment_number}</span>
+                          <span>{isRejected ? 'REJECTED' : 'Applied'}</span>
+                          {isRejected && a.rejection_reason && (
+                            <Tooltip title={a.rejection_reason}>
+                              <span className="text-gray-400 italic truncate max-w-[200px]">
+                                {a.rejection_reason}
+                              </span>
+                            </Tooltip>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
               {filteredPoints.length === 0 ? (
                 <div className="text-center text-gray-400 py-8">No clauses match this filter</div>
               ) : (
@@ -922,13 +1058,24 @@ const ChecklistPage = () => {
                             </span>
                           )}
                           {point.verification && (
-                            <Tag
-                              color={statusCfg.color}
-                              className="text-[10px] leading-none"
-                              style={{ margin: 0, padding: '1px 6px', lineHeight: '16px' }}
-                            >
-                              {STATUS_LABELS[vStatus]}
-                            </Tag>
+                            <>
+                              <Tag
+                                color={statusCfg.color}
+                                className="text-[10px] leading-none"
+                                style={{ margin: 0, padding: '1px 6px', lineHeight: '16px' }}
+                              >
+                                {STATUS_LABELS[vStatus]}
+                              </Tag>
+                              <span
+                                className={`text-[10px] px-1.5 py-0.5 rounded font-extrabold border ${
+                                  vStatus === 'compliant'
+                                    ? 'bg-green-50 text-green-600 border-green-200'
+                                    : 'bg-red-50 text-red-500 border-red-200'
+                                }`}
+                              >
+                                {vStatus === 'compliant' ? 'TRUE' : 'FALSE'}
+                              </span>
+                            </>
                           )}
                         </div>
                         <div className="text-xs text-gray-500 line-clamp-2 leading-relaxed">
@@ -1048,7 +1195,7 @@ const ChecklistPage = () => {
 
                       {/* Verification Result */}
                       {selectedPoint.verification ? (
-                        <VerificationDetail v={selectedPoint.verification} />
+                        <VerificationDetail v={selectedPoint.verification} documents={documents} />
                       ) : (
                         <div className="flex items-center gap-3 p-4 rounded-xl border bg-gray-50 border-gray-200 text-gray-500">
                           <InfoCircleOutlined className="text-2xl" />
@@ -1108,9 +1255,9 @@ const ChecklistPage = () => {
                           <MyButton
                             onClick={() => markVerified(selectedIndex)}
                             className="py-[6px]"
+                            icon={<CheckCircleOutlined />}
                           >
-                            <CheckCircleOutlined />
-                            <span>Mark Verified</span>
+                            Mark Verified
                           </MyButton>
                         </div>
                       </div>
@@ -1498,7 +1645,7 @@ const ChecklistPage = () => {
 // Verification Detail Sub-component
 // ════════════════════════════════════════════
 
-const VerificationDetail = ({ v }) => {
+const VerificationDetail = ({ v, documents = [] }) => {
   console.log(v, 'vsdvjnddjsvnsdndj')
   const cfg = STATUS_CONFIG[v.status] || STATUS_CONFIG.pending;
 
@@ -1560,12 +1707,57 @@ const VerificationDetail = ({ v }) => {
                       </span>
                     </Tooltip>
                   )}
+                  {(() => {
+                    const mmDoc = documents.find(
+                      (md) => md.page_reference === d.page && md.lc_mismatch
+                    );
+                    if (!mmDoc) return null;
+                    return (
+                      <Tooltip title={`References ${mmDoc.referenced_lc || '?'} instead of ${mmDoc.expected_lc || '?'}`}>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded font-extrabold bg-red-50 text-red-600 border border-red-200 tracking-wide">
+                          WRONG LC
+                        </span>
+                      </Tooltip>
+                    );
+                  })()}
                 </span>
               );
             })}
           </div>
         </div>
       )}
+
+      {/* Extracted Document Fields */}
+      {(() => {
+        const docsWithFields = (v.matched_documents || []).filter(
+          (d) => d.extracted_fields && Object.keys(d.extracted_fields).length > 0
+        );
+        if (!docsWithFields.length) return null;
+        return (
+          <div className="mt-4">
+            <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 border-b border-gray-100 pb-1">
+              Extracted Document Fields
+            </h4>
+            {docsWithFields.map((d, di) => (
+              <div key={di} className="mb-2.5 bg-blue-50/30 border border-gray-200 rounded-lg p-3">
+                <div className="font-bold text-xs text-primary mb-2">
+                  {d.type} (pg {d.page})
+                </div>
+                {Object.entries(d.extracted_fields).map(([k, val]) => {
+                  const label = k.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
+                  const sv = typeof val === 'number' ? val.toLocaleString() : String(val).substring(0, 120);
+                  return (
+                    <div key={k} className="flex justify-between py-1.5 px-3 rounded-md text-xs bg-white mb-0.5">
+                      <span className="text-gray-500 font-medium min-w-[140px]">{label}</span>
+                      <span className="text-gray-800 text-right flex-1 break-all max-w-[65%]">{sv}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        );
+      })()}
 
       {/* Compliance Checks */}
       {v.checks?.length > 0 && (

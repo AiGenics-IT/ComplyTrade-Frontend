@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
     Card,
     Button,
@@ -6,7 +6,6 @@ import {
     Empty,
     Spin,
     Alert,
-    Space,
     Tag,
     Typography,
     Row,
@@ -15,7 +14,6 @@ import {
     Popover,
     Badge,
     Tooltip,
-    Upload,
     Progress,
     Modal,
     message,
@@ -27,7 +25,6 @@ import {
     QuestionCircleOutlined,
     EyeOutlined,
     ArrowLeftOutlined,
-    DownOutlined,
     CalendarOutlined,
     UserOutlined,
     GlobalOutlined,
@@ -37,7 +34,6 @@ import {
     BarChartOutlined,
     FileSearchOutlined,
     ContainerOutlined,
-    AuditOutlined,
     PlusOutlined,
     MinusOutlined,
     SafetyCertificateOutlined,
@@ -45,7 +41,6 @@ import {
     FileDoneOutlined,
     FileProtectOutlined,
     DollarOutlined,
-    CarOutlined,
     ClockCircleOutlined,
     EnvironmentOutlined,
     BankOutlined,
@@ -59,8 +54,6 @@ import {
     InboxOutlined,
     ReconciliationOutlined,
     CopyOutlined,
-    FileSyncOutlined,
-    BookOutlined,
     SearchOutlined,
     CloudUploadOutlined,
     InboxOutlined as InboxUploadOutlined,
@@ -144,17 +137,6 @@ const looksLikeSerialized = (val) => {
         || (t.startsWith('{') && t.endsWith('}')));
 };
 
-// ─── Helper: get page count from page_reference ───
-const getPageCount = (pageRef) => {
-    if (!pageRef) return 1;
-    const ref = pageRef.toString().replace(/\s*\(.*\)\s*/, ''); // remove "(consolidated)" etc.
-    if (ref.includes('-')) {
-        const [start, end] = ref.split('-').map(p => parseInt(p.trim()));
-        return end - start + 1;
-    }
-    return 1;
-};
-
 const ProjectDetailsPage = () => {
     const { jobId } = useParams();
     const navigate = useNavigate();
@@ -165,8 +147,6 @@ const ProjectDetailsPage = () => {
     const [selectedCategory, setSelectedCategory] = useState(null);
     const [pdfModalVisible, setPdfModalVisible] = useState(false);
     const [selectedDocument, setSelectedDocument] = useState(null);
-    const [arrowPosition, setArrowPosition] = useState({ left: 0, width: 0 });
-
     // State for expandable sections (generic)
     const [expandedSections, setExpandedSections] = useState({});
     const [categorySearch, setCategorySearch] = useState('');
@@ -188,22 +168,6 @@ const ProjectDetailsPage = () => {
     useEffect(() => {
         if (jobId) fetchResults();
     }, [jobId]);
-
-    // ─── Update arrow position when category changes ───
-    useEffect(() => {
-        if (selectedCategory && categoryRefs.current[selectedCategory]) {
-            const element = categoryRefs.current[selectedCategory];
-            const rect = element.getBoundingClientRect();
-            const container = element.closest('.max-w-7xl');
-            const containerRect = container?.getBoundingClientRect();
-            if (containerRect) {
-                setArrowPosition({
-                    left: rect.left - containerRect.left,
-                    width: rect.width,
-                });
-            }
-        }
-    }, [selectedCategory]);
 
     // Default-select "Final LC" if it exists, otherwise first category
     useEffect(() => {
@@ -563,12 +527,24 @@ const ProjectDetailsPage = () => {
                     </div>
                 )}
 
-                {/* Confidence */}
-                <div className="mt-3 flex items-center gap-2">
-                    <Text className="text-xs text-gray-400">Confidence:</Text>
-                    <Tag color={doc.classification_confidence >= 0.9 ? 'green' : doc.classification_confidence >= 0.7 ? 'orange' : 'red'}>
+                {/* Confidence bar */}
+                <div className="mt-3 flex items-center gap-3">
+                    <Text className="text-xs text-gray-400 flex-shrink-0">Confidence</Text>
+                    <div className="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                        <div
+                            className={`h-full rounded-full transition-all ${
+                                doc.classification_confidence >= 0.9 ? 'bg-green-500' :
+                                doc.classification_confidence >= 0.7 ? 'bg-orange-400' : 'bg-red-400'
+                            }`}
+                            style={{ width: `${(doc.classification_confidence * 100).toFixed(0)}%` }}
+                        />
+                    </div>
+                    <span className={`text-xs font-bold ${
+                        doc.classification_confidence >= 0.9 ? 'text-green-600' :
+                        doc.classification_confidence >= 0.7 ? 'text-orange-500' : 'text-red-500'
+                    }`}>
                         {(doc.classification_confidence * 100).toFixed(0)}%
-                    </Tag>
+                    </span>
                 </div>
             </Card>
         );
@@ -722,12 +698,24 @@ const ProjectDetailsPage = () => {
                     </div>
                 )}
 
-                {/* Confidence */}
-                <div className="mt-3 flex items-center gap-2">
-                    <Text className="text-xs text-gray-400">Confidence:</Text>
-                    <Tag color={doc.classification_confidence >= 0.9 ? 'green' : doc.classification_confidence >= 0.7 ? 'orange' : 'red'}>
+                {/* Confidence bar */}
+                <div className="mt-3 flex items-center gap-3">
+                    <Text className="text-xs text-gray-400 flex-shrink-0">Confidence</Text>
+                    <div className="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                        <div
+                            className={`h-full rounded-full transition-all ${
+                                doc.classification_confidence >= 0.9 ? 'bg-green-500' :
+                                doc.classification_confidence >= 0.7 ? 'bg-orange-400' : 'bg-red-400'
+                            }`}
+                            style={{ width: `${(doc.classification_confidence * 100).toFixed(0)}%` }}
+                        />
+                    </div>
+                    <span className={`text-xs font-bold ${
+                        doc.classification_confidence >= 0.9 ? 'text-green-600' :
+                        doc.classification_confidence >= 0.7 ? 'text-orange-500' : 'text-red-500'
+                    }`}>
                         {(doc.classification_confidence * 100).toFixed(0)}%
-                    </Tag>
+                    </span>
                 </div>
             </Card>
         );
@@ -857,11 +845,24 @@ const ProjectDetailsPage = () => {
                     </div>
                 )}
 
-                <div className="mt-2 flex items-center gap-2">
-                    <Text className="text-xs text-gray-400">Confidence:</Text>
-                    <Tag color={doc.classification_confidence >= 0.9 ? 'green' : doc.classification_confidence >= 0.7 ? 'orange' : 'red'} className="text-xs">
+                {/* Confidence bar */}
+                <div className="mt-2 flex items-center gap-3">
+                    <Text className="text-xs text-gray-400 flex-shrink-0">Confidence</Text>
+                    <div className="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                        <div
+                            className={`h-full rounded-full transition-all ${
+                                doc.classification_confidence >= 0.9 ? 'bg-green-500' :
+                                doc.classification_confidence >= 0.7 ? 'bg-orange-400' : 'bg-red-400'
+                            }`}
+                            style={{ width: `${(doc.classification_confidence * 100).toFixed(0)}%` }}
+                        />
+                    </div>
+                    <span className={`text-xs font-bold ${
+                        doc.classification_confidence >= 0.9 ? 'text-green-600' :
+                        doc.classification_confidence >= 0.7 ? 'text-orange-500' : 'text-red-500'
+                    }`}>
                         {(doc.classification_confidence * 100).toFixed(0)}%
-                    </Tag>
+                    </span>
                 </div>
             </Card>
         );
@@ -1341,294 +1342,276 @@ const ProjectDetailsPage = () => {
     const hasErrors = results?.errors && results.errors.length > 0;
 
     return (
-        <div className="min-h-screen p-2">
+        <div className="min-h-screen p-4">
             <div className="max-w-7xl mx-auto">
                 {/* Header */}
-                <div className="mb-8">
-                    <div className="flex items-center justify-between flex-wrap gap-4">
-                        <div className="flex items-center gap-2">
-                            <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/projects')} />
-                            <h2 className="font-semibold text-3xl text-primary">Project Analysis</h2>
-                        </div>
-
-                        <div className="flex gap-3 flex-wrap">
-                            {/* Summary Popover */}
-                            <Popover
-                                content={summaryContent}
-                                title={
-                                    <span className="text-primary font-semibold">
-                                        <BarChartOutlined /> Processing Summary
-                                    </span>
-                                }
-                                trigger={['hover', 'click']}
-                                placement="bottom"
-                            >
-                                <Button
-                                    type="default"
-                                    icon={<BarChartOutlined />}
-                                    className="border-primary text-primary hover:bg-primary/10"
+                <div className="mb-6">
+                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                        <div className="flex items-center justify-between flex-wrap gap-4">
+                            <div className="flex items-center gap-4">
+                                <button
+                                    onClick={() => navigate('/projects')}
+                                    className="w-10 h-10 rounded-xl bg-gray-50 border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-primary/5 hover:text-primary hover:border-primary/30 transition-colors cursor-pointer"
                                 >
-                                    Summary
-                                </Button>
-                            </Popover>
+                                    <ArrowLeftOutlined />
+                                </button>
+                                <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-primary">
+                                    <FileSearchOutlined className="text-xl !text-textPrimary" />
+                                </div>
+                                <div>
+                                    <h2 className="font-bold text-xl text-gray-800 m-0">Project Analysis</h2>
+                                    <p className="text-xs text-gray-400 m-0 mt-0.5">
+                                        {results?.total_pages || 0} pages processed
+                                        {results?.filenames?.length ? ` from ${results.filenames.length} file(s)` : ''}
+                                    </p>
+                                </div>
+                            </div>
 
-                            {/* Errors Button */}
-                            {hasErrors && (
+                            <div className="flex gap-2 flex-wrap">
+                                {/* Summary Popover */}
                                 <Popover
-                                    content={errorsContent}
+                                    content={summaryContent}
                                     title={
-                                        <span className="text-red-600 font-semibold">
-                                            <WarningOutlined /> Processing Errors
+                                        <span className="text-primary font-semibold">
+                                            <BarChartOutlined /> Processing Summary
                                         </span>
                                     }
                                     trigger={['hover', 'click']}
                                     placement="bottom"
                                 >
-                                    <Badge count={results.errors.length} offset={[-5, 5]}>
-                                        <Button
-                                            type="default"
-                                            icon={<ExclamationCircleOutlined />}
-                                            className="border-red-500 text-red-600 hover:bg-red-50"
-                                        >
-                                            Errors
-                                        </Button>
-                                    </Badge>
+                                    <button className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-primary/30 bg-primary/5 text-primary text-xs font-semibold hover:bg-primary/10 transition-colors cursor-pointer">
+                                        <BarChartOutlined /> Summary
+                                    </button>
                                 </Popover>
-                            )}
 
-                            <MyButton className="py-[6px]" onClick={() => navigate(`/${jobId}/checklist?`)}>
-                                View Checklist
-                            </MyButton>
+                                {/* Errors Button */}
+                                {hasErrors && (
+                                    <Popover
+                                        content={errorsContent}
+                                        title={
+                                            <span className="text-red-600 font-semibold">
+                                                <WarningOutlined /> Processing Errors
+                                            </span>
+                                        }
+                                        trigger={['hover', 'click']}
+                                        placement="bottom"
+                                    >
+                                        <Badge count={results.errors.length} offset={[-5, 5]}>
+                                            <button className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-red-200 bg-red-50 text-red-500 text-xs font-semibold hover:bg-red-100 transition-colors cursor-pointer">
+                                                <ExclamationCircleOutlined /> Errors
+                                            </button>
+                                        </Badge>
+                                    </Popover>
+                                )}
+
+                                <MyButton className="!py-[7px]" onClick={() => navigate(`/${jobId}/checklist?`)}>
+                                    View Checklist
+                                </MyButton>
+                            </div>
                         </div>
+
+                        {/* Quick stats row */}
+                        {results && (
+                            <div className="flex gap-2 mt-4 pt-4 border-t border-gray-100 flex-wrap">
+                                {[
+                                    { label: 'LCs', value: results.lcs_found, cls: 'bg-primary/10 text-primary' },
+                                    { label: 'Amendments', value: results.amendments_found, cls: 'bg-orange-50 text-orange-600' },
+                                    { label: 'Supporting', value: results.supporting_docs_found, cls: 'bg-blue-50 text-blue-600' },
+                                    { label: 'Final LC', value: results.consolidated_lcs?.length || 0, cls: 'bg-purple-50 text-purple-600' },
+                                    ...(results.unclassified_docs > 0 ? [{ label: 'Unclassified', value: results.unclassified_docs, cls: 'bg-gray-100 text-gray-500' }] : []),
+                                ].map((stat) => (
+                                    <span
+                                        key={stat.label}
+                                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold ${stat.cls}`}
+                                    >
+                                        {stat.label}
+                                        <span className="font-bold">{stat.value}</span>
+                                    </span>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 </div>
 
                 {/* Category Cards */}
-                <div className="mb-2">
-                    <Title level={4} className="mb-4 text-gray-700">
-                        Document Categories
-                    </Title>
-
-                    <div className="flex gap-4 overflow-x-auto pb-2 px-2">
-                        {categories.map((category) => (
-                            <div
-                                key={category.key}
-                                ref={(el) => (categoryRefs.current[category.key] = el)}
-                                style={{ minWidth: '160px', flex: '1 1 0' }}
-                                className="flex"
-                            >
-                                <Card
-                                    hoverable
-                                    className={`border-2 cursor-pointer transition-all duration-300 w-full relative overflow-hidden ${
-                                        selectedCategory === category.key
-                                            ? 'border-primary shadow-2xl scale-105 ring-4 ring-primary/20'
-                                            : 'border-gray-200 shadow-sm hover:shadow-lg hover:border-primary/50'
-                                    }`}
+                <div className="mb-4">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+                        {categories.map((category) => {
+                            const isSelected = selectedCategory === category.key;
+                            return (
+                                <button
+                                    key={category.key}
+                                    ref={(el) => (categoryRefs.current[category.key] = el)}
                                     onClick={() => setSelectedCategory(category.key)}
-                                    bodyStyle={{
-                                        padding: '16px',
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        justifyContent: 'space-between',
-                                        height: '100%',
-                                    }}
+                                    className={`relative bg-white rounded-xl border-2 p-4 text-center transition-all duration-200 cursor-pointer overflow-hidden ${
+                                        isSelected
+                                            ? 'border-primary shadow-lg ring-2 ring-primary/20'
+                                            : 'border-gray-200 shadow-sm hover:shadow-md hover:border-primary/40'
+                                    }`}
                                 >
-                                    {selectedCategory === category.key && (
-                                        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-primary via-primary to-primary/80"></div>
+                                    {isSelected && (
+                                        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-primary to-tertiary" />
                                     )}
-
-                                    <div className="text-center">
-                                        <div className="flex justify-center mb-3">
-                                            <div
-                                                className={`w-12 h-12 rounded-full flex items-center justify-center transition-all duration-300 ${
-                                                    selectedCategory === category.key
-                                                        ? 'bg-gradient-to-br from-primary to-primary/80 text-textPrimary shadow-lg'
-                                                        : 'bg-gray-100 text-gray-500'
-                                                }`}
-                                            >
-                                                <span className="text-2xl">{category.icon}</span>
-                                            </div>
-                                        </div>
-
-                                        <div
-                                            className={`mb-2 font-semibold text-sm transition-colors duration-300 min-h-[40px] flex items-center justify-center ${
-                                                selectedCategory === category.key ? 'text-primary' : 'text-gray-700'
-                                            }`}
-                                        >
-                                            {category.title}
-                                        </div>
-
-                                        <div className="flex justify-center">
-                                            <div
-                                                className={`px-4 py-1 rounded-full font-bold text-lg transition-all duration-300 ${
-                                                    selectedCategory === category.key
-                                                        ? 'bg-gradient-to-r from-primary to-primary/80 text-textPrimary shadow-md'
-                                                        : category.count > 0
-                                                        ? 'bg-primary/10 text-primary'
-                                                        : 'bg-gray-100 text-gray-400'
-                                                }`}
-                                            >
-                                                {category.count}
-                                            </div>
-                                        </div>
+                                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center mx-auto mb-2 transition-all ${
+                                        isSelected
+                                            ? 'bg-primary text-textPrimary'
+                                            : 'bg-gray-50 text-gray-400'
+                                    }`}>
+                                        <span className="text-lg">{category.icon}</span>
                                     </div>
-                                </Card>
-                            </div>
-                        ))}
+                                    <div className={`text-xs font-semibold mb-1.5 transition-colors ${
+                                        isSelected ? 'text-primary' : 'text-gray-600'
+                                    }`}>
+                                        {category.title}
+                                    </div>
+                                    <div className={`inline-flex items-center justify-center min-w-[28px] h-7 px-2 rounded-full text-sm font-bold transition-all ${
+                                        isSelected
+                                            ? 'bg-primary text-textPrimary'
+                                            : category.count > 0
+                                            ? 'bg-primary/10 text-primary'
+                                            : 'bg-gray-100 text-gray-400'
+                                    }`}>
+                                        {category.count}
+                                    </div>
+                                </button>
+                            );
+                        })}
                     </div>
                 </div>
 
-                {/* Connection Arrow */}
-                {selectedCategory && (
-                    <div
-                        className="relative mb-2"
-                        style={{
-                            marginLeft: `${arrowPosition.left}px`,
-                            width: `${arrowPosition.width}px`,
-                        }}
-                    >
-                        <div className="flex flex-col items-center">
-                            <div className="w-1 h-8 bg-gradient-to-b from-primary to-primary/50"></div>
-                            <div className="w-12 h-12 bg-primary rounded-full flex items-center justify-center text-textPrimary shadow-lg animate-bounce">
-                                <DownOutlined className="text-xl" />
-                            </div>
-                            <div className="w-1 h-8 bg-gradient-to-b from-primary/50 to-primary/40"></div>
-                        </div>
-                    </div>
-                )}
-
                 {/* Document Details */}
                 {selectedCategory ? (
-                    <div className="bg-white rounded-xl shadow-lg p-6 border-2 border-primary/20">
-                        <div className="mb-6 flex items-center justify-between">
-                            <div className="flex items-center gap-4">
-                                <div className="w-12 h-12 rounded-full bg-gradient-to-br from-primary to-primary/80 flex items-center justify-center text-textPrimary shadow-md">
+                    <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+                        {/* Panel header */}
+                        <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                                <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center text-textPrimary">
                                     {categories.find((c) => c.key === selectedCategory)?.icon}
                                 </div>
                                 <div>
-                                    <Title level={3} className="!mb-0 text-primary">
+                                    <h3 className="text-base font-bold text-gray-800 m-0">
                                         {categories.find((c) => c.key === selectedCategory)?.title}
-                                    </Title>
-                                    <Text className="text-gray-500">
+                                    </h3>
+                                    <span className="text-xs text-gray-400">
                                         {categories.find((c) => c.key === selectedCategory)?.count} document(s)
-                                    </Text>
+                                    </span>
                                 </div>
                             </div>
-                            <Button onClick={() => setSelectedCategory(null)} type="text" className="text-gray-500 hover:text-primary">
-                                Clear Selection
-                            </Button>
+                            <button
+                                onClick={() => setSelectedCategory(null)}
+                                className="text-xs text-gray-400 hover:text-primary font-medium bg-transparent border-0 cursor-pointer"
+                            >
+                                Clear
+                            </button>
                         </div>
 
                         {/* Search Box */}
-                        <div className="mb-4">
+                        <div className="px-5 pt-4 pb-2">
                             <MyInput
                                 placeholder="Search within this category..."
                                 prefix={<SearchOutlined className="text-gray-400" />}
                                 allowClear
                                 value={categorySearch}
                                 onChange={(e) => setCategorySearch(e.target.value)}
-                                size="large"
                             />
                         </div>
 
-                        <Divider className="my-4" />
-
-                        {renderCategoryDocuments(selectedCategory)}
+                        <div className="p-5 pt-3">
+                            {renderCategoryDocuments(selectedCategory)}
+                        </div>
                     </div>
                 ) : (
-                    <div className="text-center py-16">
-                        <div className="w-24 h-24 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
-                            <QuestionCircleOutlined className="text-5xl text-primary" />
+                    <div className="bg-white rounded-2xl shadow-sm border border-gray-200 py-14 text-center">
+                        <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
+                            <FileSearchOutlined className="text-2xl text-primary" />
                         </div>
-                        <Title level={4} className="text-gray-600 mb-2">
-                            Select a category to view documents
-                        </Title>
-                        <Text className="text-gray-500">Click on any category card above to explore the documents</Text>
+                        <h3 className="text-base font-bold text-gray-600 mb-1">Select a category</h3>
+                        <p className="text-sm text-gray-400 m-0">Click on any category card above to explore the documents</p>
                     </div>
                 )}
             </div>
 
             {/* ─── Add More Documents Section ─── */}
-            <div className="max-w-7xl mx-auto mt-8 bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-                <div className="flex items-center gap-3 mb-3">
-                    <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
-                        <CloudUploadOutlined className="text-xl text-primary" />
+            <div className="max-w-7xl mx-auto mt-6 bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+                <div className="flex items-center gap-3 px-5 py-4 border-b border-gray-100">
+                    <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center">
+                        <CloudUploadOutlined className="text-lg text-primary" />
                     </div>
                     <div>
-                        <h3 className="text-base font-bold text-gray-800 m-0">Add More Documents to This Job</h3>
-                        <p className="text-xs text-gray-400 m-0">Upload amendments or shipping documents. All files will be reprocessed together.</p>
+                        <h3 className="text-sm font-bold text-gray-800 m-0">Add More Documents</h3>
+                        <p className="text-[11px] text-gray-400 m-0">Upload amendments or shipping docs. All files will be reprocessed together.</p>
                     </div>
                 </div>
 
-                {/* Drop zone */}
-                <div
-                    className="border-2 border-dashed border-primary/30 rounded-xl p-5 text-center bg-primary/5 hover:bg-primary/10 cursor-pointer transition-colors mb-3"
-                    onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('!border-primary', '!bg-primary/10'); }}
-                    onDragLeave={(e) => { e.currentTarget.classList.remove('!border-primary', '!bg-primary/10'); }}
-                    onDrop={(e) => {
-                        e.preventDefault();
-                        e.currentTarget.classList.remove('!border-primary', '!bg-primary/10');
-                        if (!addUploading) setAddFiles((prev) => [...prev, ...Array.from(e.dataTransfer.files)]);
-                    }}
-                    onClick={() => {
-                        if (!addUploading) {
-                            const inp = document.createElement('input');
-                            inp.type = 'file';
-                            inp.multiple = true;
-                            inp.accept = '.pdf,.jpg,.jpeg,.png';
-                            inp.onchange = (ev) => setAddFiles((prev) => [...prev, ...Array.from(ev.target.files)]);
-                            inp.click();
-                        }
-                    }}
-                >
-                    <InboxUploadOutlined className="text-3xl text-primary mb-2" />
-                    <p className="text-sm text-gray-600 m-0">Drop files here or <span className="text-primary font-semibold">browse</span></p>
-                </div>
+                <div className="p-5">
+                    {/* Drop zone */}
+                    <div
+                        className="border-2 border-dashed border-primary/20 rounded-xl p-5 text-center bg-primary/5 hover:bg-primary/10 hover:border-primary/40 cursor-pointer transition-colors mb-4"
+                        onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('!border-primary', '!bg-primary/10'); }}
+                        onDragLeave={(e) => { e.currentTarget.classList.remove('!border-primary', '!bg-primary/10'); }}
+                        onDrop={(e) => {
+                            e.preventDefault();
+                            e.currentTarget.classList.remove('!border-primary', '!bg-primary/10');
+                            if (!addUploading) setAddFiles((prev) => [...prev, ...Array.from(e.dataTransfer.files)]);
+                        }}
+                        onClick={() => {
+                            if (!addUploading) {
+                                const inp = document.createElement('input');
+                                inp.type = 'file';
+                                inp.multiple = true;
+                                inp.accept = '.pdf,.jpg,.jpeg,.png';
+                                inp.onchange = (ev) => setAddFiles((prev) => [...prev, ...Array.from(ev.target.files)]);
+                                inp.click();
+                            }
+                        }}
+                    >
+                        <InboxUploadOutlined className="text-2xl text-primary mb-1" />
+                        <p className="text-sm text-gray-500 m-0">Drop files here or <span className="text-primary font-semibold">browse</span></p>
+                    </div>
 
-                {/* Selected files */}
-                {addFiles.length > 0 && (
-                    <div className="space-y-2 mb-3">
-                        {addFiles.map((f, i) => (
-                            <div key={i} className="flex items-center justify-between p-2.5 bg-gray-50 rounded-lg border border-gray-200">
-                                <div className="flex items-center gap-2">
-                                    <FileTextOutlined className="text-primary" />
-                                    <span className="text-sm font-medium text-gray-700">{f.name}</span>
-                                    <span className="text-xs text-gray-400">({(f.size / 1024 / 1024).toFixed(2)} MB)</span>
+                    {/* Selected files */}
+                    {addFiles.length > 0 && (
+                        <div className="space-y-1.5 mb-4">
+                            {addFiles.map((f, i) => (
+                                <div key={i} className="flex items-center justify-between p-2.5 bg-gray-50 rounded-lg border border-gray-100">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                        <FileTextOutlined className="text-primary flex-shrink-0" />
+                                        <span className="text-sm font-medium text-gray-700 truncate">{f.name}</span>
+                                        <span className="text-[11px] text-gray-400 flex-shrink-0">({(f.size / 1024 / 1024).toFixed(2)} MB)</span>
+                                    </div>
+                                    {!addUploading && (
+                                        <button
+                                            onClick={() => removeAddFile(i)}
+                                            className="w-7 h-7 flex items-center justify-center rounded-md bg-red-50 text-red-400 hover:bg-red-100 hover:text-red-500 transition-colors border-0 cursor-pointer flex-shrink-0"
+                                        >
+                                            <DeleteOutlined className="text-xs" />
+                                        </button>
+                                    )}
                                 </div>
-                                {!addUploading && (
-                                    <button
-                                        onClick={() => removeAddFile(i)}
-                                        className="w-7 h-7 flex items-center justify-center rounded-md bg-red-50 text-red-400 hover:bg-red-100 hover:text-red-500 transition-colors border-0 cursor-pointer"
-                                    >
-                                        <DeleteOutlined className="text-xs" />
-                                    </button>
-                                )}
-                            </div>
-                        ))}
-                    </div>
-                )}
+                            ))}
+                        </div>
+                    )}
 
-                {/* Reprocessing progress */}
-                {addUploading && (
-                    <div className="mb-3">
-                        <Progress
-                            percent={Math.round(addProgress)}
-                            status="active"
-                            format={() => addProgressLabel || `${Math.round(addProgress)}%`}
-                            strokeColor={{
-                                '0%': 'rgb(var(--primary-color))',
-                                '100%': 'rgb(var(--tertiary-color))',
-                            }}
-                        />
-                        <p className="text-xs text-gray-500 mt-1 text-center">Reprocessing all documents with new additions...</p>
-                    </div>
-                )}
+                    {/* Reprocessing progress */}
+                    {addUploading && (
+                        <div className="mb-4">
+                            <Progress
+                                percent={Math.round(addProgress)}
+                                status="active"
+                                format={() => addProgressLabel || `${Math.round(addProgress)}%`}
+                                strokeColor={{
+                                    '0%': 'rgb(var(--primary-color))',
+                                    '100%': 'rgb(var(--tertiary-color))',
+                                }}
+                            />
+                            <p className="text-xs text-gray-400 mt-1 text-center">Reprocessing all documents with new additions...</p>
+                        </div>
+                    )}
 
-                <div className="text-center">
                     <MyButton
                         onClick={addDocumentsToJob}
                         disabled={addFiles.length === 0 || addUploading}
-                        className="!py-2"
+                        className="w-full"
                     >
                         {addUploading ? <><LoadingOutlined /> Reprocessing...</> : <><CloudUploadOutlined /> Add Documents & Reprocess</>}
                     </MyButton>

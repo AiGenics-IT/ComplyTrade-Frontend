@@ -5,7 +5,6 @@ import {
   Tag,
   message,
   Modal,
-  Collapse,
   Tooltip,
 } from 'antd';
 import {
@@ -18,6 +17,10 @@ import {
   LoadingOutlined,
   EditOutlined,
   ExclamationCircleFilled,
+  DownOutlined,
+  SafetyCertificateOutlined,
+  CloudUploadOutlined,
+  CloseOutlined,
 } from '@ant-design/icons';
 import MyButton from '../Button/MyButton';
 import MyInput from '../Input/MyInput';
@@ -34,10 +37,7 @@ const HighlightText = ({ text, highlight }) => {
     <>
       {parts.map((part, i) =>
         part.toLowerCase() === highlight.trim().toLowerCase() ? (
-          <span
-            key={i}
-            className="bg-primary/20 text-primary rounded-sm px-0.5 font-semibold"
-          >
+          <span key={i} className="bg-yellow-200/80 text-yellow-900 rounded-sm px-0.5 font-semibold">
             {part}
           </span>
         ) : (
@@ -52,7 +52,7 @@ const RulesetDetail = ({ ruleset, onBack }) => {
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [openPanels, setOpenPanels] = useState([]);
+  const [openPanels, setOpenPanels] = useState({});
 
   // Re-upload state
   const [reuploadFile, setReuploadFile] = useState(null);
@@ -83,6 +83,10 @@ const RulesetDetail = ({ ruleset, onBack }) => {
         if (!res.ok) throw new Error('Failed to fetch ruleset details');
         const data = await res.json();
         setDetail(data);
+        // Auto-expand first 3 articles
+        const auto = {};
+        (data.articles || []).slice(0, 3).forEach((a) => { auto[a.article_number] = true; });
+        setOpenPanels(auto);
       } catch {
         message.error('Failed to load ruleset details');
       } finally {
@@ -172,6 +176,10 @@ const RulesetDetail = ({ ruleset, onBack }) => {
     });
   };
 
+  const togglePanel = (articleNum) => {
+    setOpenPanels((prev) => ({ ...prev, [articleNum]: !prev[articleNum] }));
+  };
+
   if (loading) {
     return (
       <div className="flex justify-center items-center py-32">
@@ -192,185 +200,207 @@ const RulesetDetail = ({ ruleset, onBack }) => {
   }
 
   const articles = detail.articles || [];
-  const filtered = search.trim()
-    ? articles.filter(
-        (a) =>
-          a.article_title?.toLowerCase().includes(search.toLowerCase()) ||
-          a.points?.some((p) => p.content?.toLowerCase().includes(search.toLowerCase()))
-      )
+  const term = search.trim().toLowerCase();
+
+  const filtered = term
+    ? articles.map((a) => {
+        const titleMatch = a.article_title?.toLowerCase().includes(term);
+        const filteredPoints = (a.points || []).filter(
+          (p) =>
+            p.content?.toLowerCase().includes(term) ||
+            p.sub_point?.toLowerCase().includes(term)
+        );
+        if (titleMatch || filteredPoints.length) {
+          return { ...a, points: titleMatch ? a.points : filteredPoints };
+        }
+        return null;
+      }).filter(Boolean)
     : articles;
 
-  // Auto-expand: when searching, open all matching; when <=3 articles, open all
-  const autoExpand = search.trim() || filtered.length <= 3;
-  const activeKey = autoExpand
-    ? filtered.map((a) => String(a.article_number))
-    : openPanels;
+  // When searching, all are expanded
+  const isSearching = !!term;
 
   const stats = [
-    { label: 'Articles', value: detail.total_articles || articles.length, icon: BookOutlined },
-    { label: 'Total Points', value: detail.total_points || 0, icon: OrderedListOutlined },
-    { label: 'Source File', value: detail.source_filename || '—', icon: FileTextOutlined, isText: true },
+    { label: 'Articles', value: detail.total_articles || articles.length, icon: <BookOutlined />, bg: 'bg-primary/5', color: 'text-primary' },
+    { label: 'Total Points', value: detail.total_points || 0, icon: <OrderedListOutlined />, bg: 'bg-blue-50', color: 'text-blue-600' },
+    { label: 'Source', value: detail.source_filename || '—', icon: <FileTextOutlined />, bg: 'bg-gray-50', color: 'text-gray-600', isText: true },
   ];
 
   return (
     <div>
-      {/* Back + Title */}
-      <div className="flex items-center gap-3 mb-6">
-        <button
-          onClick={onBack}
-          className="flex items-center justify-center w-9 h-9 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors border-0 cursor-pointer"
-        >
-          <ArrowLeftOutlined />
-        </button>
-        <div className="flex-1 min-w-0">
-          <h1 className="text-2xl font-bold text-primary m-0 truncate">{detail.title}</h1>
-          <p className="text-gray-500 text-sm mt-0.5 mb-0">{detail.description}</p>
-        </div>
-        <Tag className="bg-primary/10 text-primary border-0 font-semibold text-sm px-3 py-1">
-          {detail.total_articles} Articles
-        </Tag>
-      </div>
-
-      {/* Stats Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        {stats.map((s, i) => (
-          <div
-            key={i}
-            className="flex items-center gap-3 bg-white rounded-xl p-4 shadow-sm border border-gray-100"
-          >
-            <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-primary">
-              <s.icon className="text-lg !text-textPrimary" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs text-gray-400">{s.label}</div>
-              {s.isText ? (
-                <div className="text-sm font-semibold text-gray-700 truncate">{s.value}</div>
-              ) : (
-                <div className="text-xl font-bold text-gray-800">{s.value}</div>
+      {/* ─── Header Card ─── */}
+      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm mb-5 overflow-hidden">
+        <div className="px-6 py-5">
+          {/* Back + Title */}
+          <div className="flex items-start gap-4">
+            <button
+              onClick={onBack}
+              className="flex items-center justify-center w-9 h-9 rounded-lg bg-gray-100 text-gray-500 hover:bg-primary/10 hover:text-primary transition-colors border-0 cursor-pointer mt-0.5"
+            >
+              <ArrowLeftOutlined />
+            </button>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-3 mb-1">
+                <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center flex-shrink-0">
+                  <SafetyCertificateOutlined className="text-sm !text-textPrimary" />
+                </div>
+                <h1 className="text-xl font-bold text-gray-800 m-0 truncate">{detail.title}</h1>
+                <Tag className="bg-primary/10 text-primary border-0 font-semibold text-xs px-2.5 py-0.5 flex-shrink-0">
+                  {detail.total_articles} Articles
+                </Tag>
+              </div>
+              {detail.description && (
+                <p className="text-sm text-gray-400 mt-1 mb-0 ml-12">{detail.description}</p>
               )}
             </div>
           </div>
-        ))}
-      </div>
 
-      {/* Re-upload Section */}
-      <div className="flex items-center gap-3 p-4 bg-orange-50 border border-orange-200 rounded-xl mb-4">
-        <div className="flex-1 text-sm text-orange-800">
-          <strong>Replace all rules:</strong> Upload a new PDF to overwrite all rules in this ruleset.
+          {/* Stats */}
+          <div className="flex gap-3 mt-5 ml-[52px]">
+            {stats.map((s, i) => (
+              <div key={i} className={`flex items-center gap-2 px-4 py-2 rounded-xl ${s.bg} border border-gray-100`}>
+                <span className={`text-sm ${s.color}`}>{s.icon}</span>
+                {s.isText ? (
+                  <span className="text-sm font-medium text-gray-700 truncate max-w-[180px]">{s.value}</span>
+                ) : (
+                  <span className={`font-bold text-lg ${s.color}`}>{s.value}</span>
+                )}
+                <span className="text-xs text-gray-400">{s.label}</span>
+              </div>
+            ))}
+          </div>
         </div>
-        <input
-          ref={reuploadInputRef}
-          type="file"
-          accept=".pdf"
-          className="hidden"
-          onChange={(e) => setReuploadFile(e.target.files[0] || null)}
-        />
-        <button
-          onClick={() => reuploadInputRef.current?.click()}
-          className="flex items-center gap-2 px-3 py-2 rounded-lg border border-orange-300 bg-white text-sm font-medium text-orange-700 hover:bg-orange-50 cursor-pointer transition-colors"
-        >
-          <FileTextOutlined />
-          <span className="max-w-[150px] truncate">
-            {reuploadFile ? reuploadFile.name : 'Choose PDF...'}
-          </span>
-        </button>
-        <MyButton
-          onClick={handleReupload}
-          disabled={!reuploadFile || reuploadLoading}
-          className="!py-1.5 !text-sm"
-        >
-          {reuploadLoading ? <><LoadingOutlined /> Replacing...</> : 'Replace'}
-        </MyButton>
+
+        {/* Re-upload Section */}
+        <div className="border-t border-gray-100 px-6 py-3 bg-orange-50/50 flex items-center gap-3">
+          <div className="flex-1 text-sm text-orange-700">
+            <strong>Replace rules:</strong> Upload a new PDF to overwrite all rules in this ruleset.
+          </div>
+          <input
+            ref={reuploadInputRef}
+            type="file"
+            accept=".pdf"
+            className="hidden"
+            onChange={(e) => setReuploadFile(e.target.files[0] || null)}
+          />
+          <button
+            onClick={() => reuploadInputRef.current?.click()}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-orange-300 bg-white text-xs font-medium text-orange-700 hover:bg-orange-50 cursor-pointer transition-colors"
+          >
+            <FileTextOutlined />
+            <span className="max-w-[140px] truncate">{reuploadFile ? reuploadFile.name : 'Choose PDF...'}</span>
+          </button>
+          <MyButton
+            onClick={handleReupload}
+            disabled={!reuploadFile || reuploadLoading}
+            className="!py-[7px] !text-xs !px-4"
+          >
+            {reuploadLoading ? <><LoadingOutlined /> Replacing...</> : <><CloudUploadOutlined /> Replace</>}
+          </MyButton>
+        </div>
       </div>
 
-      {/* Search */}
+      {/* ─── Search ─── */}
       <div className="mb-4">
         <MyInput
-          placeholder="Search articles or content..."
+          placeholder="Search articles & rules..."
           prefix={<SearchOutlined className="text-gray-400" />}
           allowClear
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="rounded-lg"
+          className="rounded-xl"
           size="large"
         />
       </div>
 
-      {/* Articles */}
+      {/* ─── Articles Accordion ─── */}
       {filtered.length === 0 ? (
-        <Empty description="No articles match your search" className="py-12" />
+        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm">
+          <Empty description="No articles match your search" className="py-16" />
+        </div>
       ) : (
-        <Collapse
-          activeKey={activeKey}
-          onChange={(keys) => {
-            if (!autoExpand) setOpenPanels(Array.isArray(keys) ? keys : keys ? [keys] : []);
-          }}
-          className="bg-transparent border-0"
-          expandIconPosition="end"
-          items={filtered.map((article) => ({
-            key: String(article.article_number),
-            label: (
-              <div className="flex items-center gap-3">
-                <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-primary text-textPrimary text-xs font-bold flex-shrink-0">
-                  {article.article_number}
-                </span>
-                <span className="font-semibold text-gray-800">
-                  <HighlightText text={article.article_title} highlight={search} />
-                </span>
-                <Tag className="bg-primary/10 text-primary border-0 text-xs ml-auto mr-2">
-                  {article.points?.length || 0} points
-                </Tag>
-              </div>
-            ),
-            children: (
-              <div className="space-y-2">
-                {(article.points || []).map((point, pi) => (
-                  <div
-                    key={point.id || pi}
-                    className="flex gap-3 p-3 rounded-lg bg-gray-50 hover:bg-primary/5 transition-colors group/rule"
-                  >
-                    <div className="flex-shrink-0 mt-0.5">
-                      {point.sub_point ? (
-                        <span className="inline-flex items-center justify-center min-w-[26px] h-6 px-1.5 rounded bg-primary/10 text-primary text-xs font-semibold">
-                          {point.sub_point}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-gray-200 text-gray-500 text-xs">
-                          {pi + 1}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-sm text-gray-700 leading-relaxed m-0 whitespace-pre-line flex-1">
-                      <HighlightText text={point.content} highlight={search} />
-                    </p>
-                    <div className="flex gap-1.5 flex-shrink-0 opacity-0 group-hover/rule:opacity-100 transition-opacity">
-                      <Tooltip title="Edit">
-                        <button
-                          onClick={() => openEditRuleModal(point, article)}
-                          className="w-7 h-7 flex items-center justify-center rounded-md bg-blue-50 text-blue-500 hover:bg-blue-100 border-0 cursor-pointer transition-colors"
-                        >
-                          <EditOutlined className="text-xs" />
-                        </button>
-                      </Tooltip>
-                      <Tooltip title="Delete">
-                        <button
-                          onClick={() => confirmDeleteRule(point, article)}
-                          className="w-7 h-7 flex items-center justify-center rounded-md bg-red-50 text-red-400 hover:bg-red-100 hover:text-red-500 border-0 cursor-pointer transition-colors"
-                        >
-                          <DeleteOutlined className="text-xs" />
-                        </button>
-                      </Tooltip>
-                    </div>
+        <div className="space-y-2.5">
+          {filtered.map((article) => {
+            const isOpen = isSearching || openPanels[article.article_number];
+            const points = article.points || [];
+
+            return (
+              <div
+                key={article.article_number}
+                className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden"
+              >
+                {/* Article Header */}
+                <div
+                  onClick={() => !isSearching && togglePanel(article.article_number)}
+                  className={`flex items-center gap-3 px-5 py-3.5 cursor-pointer transition-colors select-none ${
+                    isOpen ? 'bg-primary/5 border-b border-gray-100' : 'hover:bg-gray-50'
+                  }`}
+                >
+                  <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-primary text-textPrimary text-xs font-bold flex-shrink-0">
+                    {article.article_number}
+                  </span>
+                  <span className="flex-1 font-semibold text-gray-800 text-sm">
+                    <HighlightText text={article.article_title} highlight={search} />
+                  </span>
+                  <Tag className="bg-primary/10 text-primary border-0 text-xs font-semibold">
+                    {points.length} point{points.length !== 1 ? 's' : ''}
+                  </Tag>
+                  <DownOutlined
+                    className={`text-gray-400 text-xs transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+                  />
+                </div>
+
+                {/* Article Body */}
+                {isOpen && (
+                  <div className="divide-y divide-gray-50">
+                    {points.map((point, pi) => (
+                      <div
+                        key={point.id || pi}
+                        className="flex gap-3 px-5 py-3 hover:bg-primary/[0.02] transition-colors group/rule"
+                      >
+                        <div className="flex-shrink-0 mt-0.5">
+                          {point.sub_point ? (
+                            <span className="inline-flex items-center justify-center min-w-[28px] h-6 px-1.5 rounded-md bg-primary/10 text-primary text-xs font-bold">
+                              {point.sub_point}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-gray-100 text-gray-400 text-xs font-medium">
+                              {pi + 1}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm text-gray-700 leading-relaxed m-0 whitespace-pre-line flex-1">
+                          <HighlightText text={point.content} highlight={search} />
+                        </p>
+                        <div className="flex gap-1.5 flex-shrink-0 opacity-0 group-hover/rule:opacity-100 transition-opacity">
+                          <Tooltip title="Edit">
+                            <button
+                              onClick={() => openEditRuleModal(point, article)}
+                              className="w-7 h-7 flex items-center justify-center rounded-md bg-blue-50 text-blue-500 hover:bg-blue-100 border-0 cursor-pointer transition-colors"
+                            >
+                              <EditOutlined className="text-xs" />
+                            </button>
+                          </Tooltip>
+                          <Tooltip title="Delete">
+                            <button
+                              onClick={() => confirmDeleteRule(point, article)}
+                              className="w-7 h-7 flex items-center justify-center rounded-md bg-red-50 text-red-400 hover:bg-red-100 hover:text-red-500 border-0 cursor-pointer transition-colors"
+                            >
+                              <DeleteOutlined className="text-xs" />
+                            </button>
+                          </Tooltip>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
-            ),
-            className: 'bg-white rounded-xl mb-3 shadow-sm border border-gray-100 overflow-hidden',
-          }))}
-        />
+            );
+          })}
+        </div>
       )}
 
-      {/* Edit Rule Modal */}
+      {/* ─── Edit Rule Modal ─── */}
       <Modal
         title={
           <div className="flex items-center gap-2">

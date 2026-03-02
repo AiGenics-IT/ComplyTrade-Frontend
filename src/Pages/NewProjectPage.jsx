@@ -1,32 +1,22 @@
 import { useState, useEffect, useRef } from 'react';
+import { Upload, Progress, message, Tooltip } from 'antd';
 import {
-    Upload,
-    Button,
-    Card,
-    Progress,
-    Tag,
-    Row,
-    Col,
-    Space,
-    message,
-    List,
-    Statistic,
-    Alert,
-} from 'antd';
-import {
-    InboxOutlined,
     DeleteOutlined,
     CloudUploadOutlined,
     FileTextOutlined,
     RocketOutlined,
-    DownloadOutlined,
-    EyeOutlined,
     CheckCircleOutlined,
     ClockCircleOutlined,
     LoadingOutlined,
     CloseCircleOutlined,
-    OrderedListOutlined,
     QuestionCircleOutlined,
+    WarningOutlined,
+    ExclamationCircleOutlined,
+    FileDoneOutlined,
+    FileSearchOutlined,
+    SafetyCertificateOutlined,
+    ThunderboltOutlined,
+    ScanOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import MyButton from '../Components/Button/MyButton';
@@ -34,10 +24,8 @@ import HowItWorksModal from '../Components/NewProject/HowItWorksModal';
 import ProcessingLog from '../Components/NewProject/ProcessingLog';
 
 const { Dragger } = Upload;
-
 const API_BASE = import.meta.env.VITE_APP_API_BASE;
 
-// ─── Stage-based progress mapping ───────────────────────────────────────────
 const STAGE_PROGRESS = {
     upload: 5,
     extraction: 15,
@@ -48,72 +36,87 @@ const STAGE_PROGRESS = {
     summary: 95,
 };
 
+const STAGES = [
+    { key: 'upload', label: 'Upload', icon: <CloudUploadOutlined /> },
+    { key: 'extraction', label: 'Extract', icon: <FileSearchOutlined /> },
+    { key: 'ocr', label: 'OCR', icon: <ScanOutlined /> },
+    { key: 'classification', label: 'Classify', icon: <FileDoneOutlined /> },
+    { key: 'stamps', label: 'Stamps', icon: <SafetyCertificateOutlined /> },
+    { key: 'extraction_fields', label: 'Fields', icon: <ThunderboltOutlined /> },
+    { key: 'summary', label: 'Summary', icon: <CheckCircleOutlined /> },
+];
+
 const CreateNewProject = () => {
     const navigate = useNavigate();
     const [fileList, setFileList] = useState([]);
     const [processing, setProcessing] = useState(false);
     const [jobId, setJobId] = useState(null);
     const [status, setStatus] = useState(null);
-    const [results, setResults] = useState(null);
     const [progress, setProgress] = useState(0);
     const [progressLabel, setProgressLabel] = useState('');
     const [showHowItWorks, setShowHowItWorks] = useState(false);
     const [logs, setLogs] = useState([]);
     const [jobFiles, setJobFiles] = useState([]);
+    const [warnings, setWarnings] = useState([]);
     const lastLogCountRef = useRef(0);
     const [elapsedSeconds, setElapsedSeconds] = useState(0);
     const [timerRunning, setTimerRunning] = useState(false);
     const [finalElapsed, setFinalElapsed] = useState(null);
+    const [activeStep, setActiveStep] = useState(0);
+    const LOOP_ANIMATION = true;
+    const STEP_DELAY = 1500;      // ms between each step filling
+    const LOOP_PAUSE = 3000;     // ms pause after all steps before restart
 
-    // Elapsed time timer
+    // Animate How It Works steps — continuous loop
+    useEffect(() => {
+        if (processing) { setActiveStep(0); return; }
+        let cancelled = false;
+        const run = () => {
+            if (cancelled) return;
+            setActiveStep(0);
+            const timers = [1, 2, 3, 4].map((i) =>
+                setTimeout(() => { if (!cancelled) setActiveStep(i); }, i * STEP_DELAY)
+            );
+            const restart = LOOP_ANIMATION
+                ? setTimeout(() => run(), 4 * STEP_DELAY + LOOP_PAUSE)
+                : null;
+            return [...timers, restart].filter(Boolean);
+        };
+        const ids = run();
+        return () => { cancelled = true; ids?.forEach(clearTimeout); };
+    }, [processing]);
+
     useEffect(() => {
         if (!timerRunning) return;
-        const interval = setInterval(() => {
-            setElapsedSeconds((prev) => prev + 1);
-        }, 1000);
+        const interval = setInterval(() => setElapsedSeconds((p) => p + 1), 1000);
         return () => clearInterval(interval);
     }, [timerRunning]);
 
-    const formatElapsedTime = (totalSeconds) => {
-        const mins = Math.floor(totalSeconds / 60);
-        const secs = totalSeconds % 60;
-        return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-    };
+    const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
-    // Status polling
     useEffect(() => {
         if (!jobId || !processing) return;
-
         const interval = setInterval(async () => {
             try {
-                const response = await fetch(`${API_BASE}/api/status/${jobId}`);
-                const data = await response.json();
+                const res = await fetch(`${API_BASE}/api/status/${jobId}`);
+                const data = await res.json();
                 setStatus(data);
-
-                // Keep job file list updated
-                if (data.filenames?.length) {
-                    setJobFiles(data.filenames);
-                }
+                if (data.filenames?.length) setJobFiles(data.filenames);
+                if (data.warnings?.length) setWarnings(data.warnings);
 
                 if (data.status === 'processing') {
-                    // Stage-based progress
-                    const currentStage = data.current_stage || 'upload';
-                    const stageProg = STAGE_PROGRESS[currentStage] || 10;
-                    setProgress(stageProg);
-                    setProgressLabel(currentStage.replace(/_/g, ' '));
-
-                    // Accumulate logs
+                    const stage = data.current_stage || 'upload';
+                    setProgress(STAGE_PROGRESS[stage] || 10);
+                    setProgressLabel(stage);
                     const progressLog = data.progress_log || [];
                     if (progressLog.length > lastLogCountRef.current) {
-                        const newEntries = progressLog.slice(lastLogCountRef.current);
-                        setLogs((prev) => [...prev, ...newEntries]);
+                        setLogs((prev) => [...prev, ...progressLog.slice(lastLogCountRef.current)]);
                         lastLogCountRef.current = progressLog.length;
                     }
                 }
-
                 if (data.status === 'completed') {
                     setProgress(100);
-                    setProgressLabel('Complete');
+                    setProgressLabel('summary');
                     setTimerRunning(false);
                     setFinalElapsed(elapsedSeconds);
                     clearInterval(interval);
@@ -125,11 +128,10 @@ const CreateNewProject = () => {
                     setProcessing(false);
                     message.error(data.message || 'Processing failed');
                 }
-            } catch (error) {
-                console.error('Status check failed:', error);
+            } catch (err) {
+                console.error('Status check failed:', err);
             }
         }, 2000);
-
         return () => clearInterval(interval);
     }, [jobId, processing]);
 
@@ -137,53 +139,37 @@ const CreateNewProject = () => {
         name: 'files',
         multiple: true,
         fileList,
-        beforeUpload: (file) => {
-            setFileList((prev) => [...prev, file]);
-            return false;
-        },
-        onRemove: (file) => {
-            setFileList((prev) => prev.filter((item) => item.uid !== file.uid));
-        },
+        beforeUpload: (file) => { setFileList((p) => [...p, file]); return false; },
+        onRemove: (file) => setFileList((p) => p.filter((f) => f.uid !== file.uid)),
         showUploadList: false,
     };
 
     const handleProcess = async () => {
-        if (fileList.length === 0) {
-            message.warning('Please select files to process');
-            return;
-        }
-
+        if (!fileList.length) { message.warning('Please select files to process'); return; }
         const formData = new FormData();
-        fileList.forEach((file) => {
-            formData.append('files', file);
-        });
+        fileList.forEach((f) => formData.append('files', f));
 
         setProcessing(true);
         setProgress(0);
         setProgressLabel('');
-        setResults(null);
         setLogs([]);
+        setWarnings([]);
         lastLogCountRef.current = 0;
         setElapsedSeconds(0);
         setTimerRunning(true);
         setFinalElapsed(null);
 
         try {
-            const response = await fetch(`${API_BASE}/api/upload`, {
-                method: 'POST',
-                body: formData,
-            });
-
-            if (!response.ok) throw new Error('Upload failed');
-
-            const data = await response.json();
+            const res = await fetch(`${API_BASE}/api/upload`, { method: 'POST', body: formData });
+            if (!res.ok) throw new Error('Upload failed');
+            const data = await res.json();
             setJobId(data.job_id);
             setJobFiles(data.files || []);
             setProgress(5);
             setProgressLabel('upload');
             message.success('Files uploaded successfully!');
-        } catch (error) {
-            message.error('Upload failed: ' + error.message);
+        } catch (err) {
+            message.error('Upload failed: ' + err.message);
             setProcessing(false);
             setTimerRunning(false);
             setFinalElapsed(elapsedSeconds);
@@ -195,375 +181,470 @@ const CreateNewProject = () => {
         setProcessing(false);
         setJobId(null);
         setStatus(null);
-        setResults(null);
         setProgress(0);
         setProgressLabel('');
         setLogs([]);
         setJobFiles([]);
+        setWarnings([]);
         lastLogCountRef.current = 0;
         setElapsedSeconds(0);
         setTimerRunning(false);
         setFinalElapsed(null);
     };
 
-    const formatFileSize = (bytes) => {
-        if (bytes < 1024) return bytes + ' B';
-        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(2) + ' KB';
-        return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
-    };
+    const fmtSize = (b) => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : (b / 1048576).toFixed(2) + ' MB';
 
-    const getStatusIcon = () => {
-        if (!status) return null;
-        const icons = {
-            pending: <ClockCircleOutlined className="text-orange-500" />,
-            processing: <LoadingOutlined className="text-blue-500" />,
-            completed: <CheckCircleOutlined className="text-primary" />,
-            failed: <CloseCircleOutlined className="text-red-500" />,
-        };
-        return icons[status.status] || null;
-    };
-
-    const getStatusColor = () => {
-        if (!status) return 'default';
-        const colors = {
-            pending: 'warning',
-            processing: 'processing',
-            completed: 'success',
-            failed: 'error',
-        };
-        return colors[status.status] || 'default';
-    };
-
-    const displayedElapsed = finalElapsed !== null ? finalElapsed : elapsedSeconds;
+    const elapsed = finalElapsed ?? elapsedSeconds;
     const isDone = finalElapsed !== null && !timerRunning;
+    const isProcessing = processing || status;
+    const currentStageKey = progressLabel.replace(/ /g, '_');
 
     return (
-        <div className="bg-gray-50 min-h-screen relative">
-            {/* Floating Processing Toast */}
-            {(timerRunning || finalElapsed !== null) && (
-                <div className="fixed top-2 right-4 z-50 w-[360px] rounded-2xl bg-white shadow-xl border border-gray-100 overflow-hidden">
+        <div className="min-h-screen bg-gray-50 relative">
+            {/* ─── Floating Toast ─── */}
+            {/* {(timerRunning || finalElapsed !== null) && (
+                <div className="fixed top-2 right-4 z-50 w-[340px] rounded-2xl bg-white shadow-xl border border-gray-100 overflow-hidden">
                     <div className="h-1 bg-gradient-to-r from-primary to-tertiary" />
-                    <div className="flex items-center gap-3 px-4 py-3.5">
-                        <div className={`flex items-center justify-center w-9 h-9 rounded-xl flex-shrink-0 ${isDone ? 'bg-primary' : 'bg-primary/10'}`}>
-                            {isDone
-                                ? <CheckCircleOutlined className="text-base !text-textPrimary" />
-                                : <LoadingOutlined className="text-base text-primary" />
-                            }
+                    <div className="flex items-center gap-3 px-4 py-3">
+                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${isDone ? 'bg-primary' : 'bg-primary/10'}`}>
+                            {isDone ? <CheckCircleOutlined className="!text-textPrimary text-sm" /> : <LoadingOutlined className="text-primary text-sm" />}
                         </div>
                         <div className="flex-1 min-w-0">
-                            <div className="text-sm font-semibold text-gray-800 leading-tight">
-                                {isDone ? 'Processing Complete!' : 'Processing in progress'}
-                            </div>
-                            <div className="text-xs text-gray-400 mt-0.5">
-                                {isDone ? 'Redirecting to results...' : 'Please keep this page open'}
-                            </div>
+                            <div className="text-sm font-semibold text-gray-800">{isDone ? 'Complete!' : 'Processing...'}</div>
+                            <div className="text-[11px] text-gray-400">{isDone ? 'Redirecting to results' : 'Keep this page open'}</div>
                         </div>
-                        <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary/10 flex-shrink-0">
-                            <ClockCircleOutlined className="text-primary text-xs" />
-                            <span className="font-mono text-sm font-bold text-primary">
-                                {formatElapsedTime(displayedElapsed)}
-                            </span>
+                        <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-primary/10 flex-shrink-0">
+                            <ClockCircleOutlined className="text-primary text-[10px]" />
+                            <span className="font-mono text-xs font-bold text-primary">{fmt(elapsed)}</span>
                         </div>
                     </div>
                 </div>
-            )}
+            )} */}
 
-            <div className="p-6">
-            {/* Header */}
-            <div className="flex justify-between items-center mb-8">
-                <div>
-                    <h1 className="text-3xl font-bold text-primary m-0">
-                        📄LC Processing System
-                    </h1>
-                    <p className="text-base text-gray-600 mt-2">
-                        Upload Letter of Credit documents and amendments for automatic processing
-                    </p>
-                </div>
-                <MyButton
-                    icon={<QuestionCircleOutlined />}
-                    onClick={() => setShowHowItWorks(true)}
-                >
-                    How It Works
-                </MyButton>
-            </div>
-
-            <Row gutter={24}>
-                {/* Left Column - Upload */}
-                <Col xs={24} lg={12}>
-                    {/* Upload Section */}
-                    <Card
-                        title={
-                            <Space>
-                                <CloudUploadOutlined className="text-primary" />
-                                <span>Upload Documents</span>
-                            </Space>
-                        }
-                        className="mb-6 rounded-xl"
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+                {/* ─── Header ─── */}
+                <div className="flex justify-between items-start mb-6 sm:mb-8 gap-3">
+                    <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                        <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-primary flex items-center justify-center shadow-lg shadow-primary/20 flex-shrink-0">
+                            <FileDoneOutlined className="text-lg sm:text-xl !text-textPrimary" />
+                        </div>
+                        <div className="min-w-0">
+                            <h1 className="text-xl sm:text-2xl font-bold text-gray-800 m-0">New Project</h1>
+                            <p className="text-xs sm:text-sm text-gray-400 m-0 mt-0.5 truncate">Upload LC documents for automated processing</p>
+                        </div>
+                    </div>
+                    <button
+                        onClick={() => setShowHowItWorks(true)}
+                        className="flex lg:hidden items-center gap-1.5 px-4 py-2 rounded-xl border border-gray-200 bg-white text-gray-500 text-xs font-medium hover:border-primary/40 hover:text-primary transition-colors cursor-pointer"
                     >
-                        <Dragger
-                            {...uploadProps}
-                            className="bg-primary/10 rounded-xl"
-                        >
-                            <p className="ant-upload-drag-icon">
-                                <InboxOutlined className="!text-primary text-6xl" />
-                            </p>
-                            <p className="text-lg font-semibold text-primary">
-                                Drop LC Documents Here
-                            </p>
-                            <p className="text-gray-600">
-                                Click or drag files to upload • PDF, JPG, PNG, TXT
-                            </p>
-                        </Dragger>
+                        <QuestionCircleOutlined /> How It Works
+                    </button>
+                </div>
 
-                        {/* File List */}
-                        {fileList.length > 0 && (
-                            <div className="mt-6">
-                                <div className="flex justify-between items-center mb-3">
-                                    <h4 className="m-0 text-gray-800">
-                                        Selected Files ({fileList.length})
-                                    </h4>
-                                    <Button
-                                        type="text"
-                                        size="small"
-                                        danger
-                                        onClick={handleClearAll}
-                                        icon={<DeleteOutlined />}
+                {!isProcessing ? (
+                    /* ═══════════════════════════════════════════════════════
+                       UPLOAD STATE
+                       ═══════════════════════════════════════════════════════ */
+                    <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6">
+                        {/* ── Left: Upload ── */}
+                        <div>
+                            {/* Upload card */}
+                            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                                <div className="h-1 bg-gradient-to-r from-primary via-tertiary to-primary" />
+
+                                <div className="p-4 sm:p-6">
+                                    <Dragger
+                                        {...uploadProps}
+                                        className="!bg-transparent !rounded-2xl !border-2 !border-dashed !border-primary/20 hover:!border-primary/50 transition-all"
+                                        disabled={processing}
                                     >
-                                        Clear All
-                                    </Button>
-                                </div>
-                                <List
-                                    size="small"
-                                    dataSource={fileList}
-                                    renderItem={(file) => (
-                                        <List.Item
-                                            className="bg-gray-50 px-4 py-3 rounded-lg mb-2 border border-gray-200"
-                                            actions={[
-                                                <Button
-                                                    key="remove"
-                                                    type="text"
-                                                    size="small"
-                                                    danger
-                                                    icon={<DeleteOutlined />}
-                                                    onClick={() => uploadProps.onRemove(file)}
-                                                />,
-                                            ]}
-                                        >
-                                            <Space>
-                                                <FileTextOutlined className="text-primary text-lg" />
-                                                <div>
-                                                    <div className="font-medium text-gray-800">{file.name}</div>
-                                                    <div className="text-xs text-gray-400">
-                                                        {formatFileSize(file.size)}
-                                                    </div>
+                                        <div className="py-6 sm:py-8">
+                                            <div className="mx-auto mb-5 relative w-fit">
+                                                <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl bg-gradient-to-br from-primary/15 to-tertiary/10 flex items-center justify-center">
+                                                    <CloudUploadOutlined className="!text-primary text-3xl sm:text-4xl" />
                                                 </div>
-                                            </Space>
-                                        </List.Item>
-                                    )}
-                                />
-                            </div>
-                        )}
-                    </Card>
-
-                    {/* Process Button */}
-                    <div className="flex justify-center gap-3">
-                        <MyButton
-                            size="middle"
-                            icon={<RocketOutlined />}
-                            onClick={handleProcess}
-                            loading={processing}
-                            disabled={fileList.length === 0 || processing}
-                        >
-                            Process Documents
-                        </MyButton>
-                        <Button size="large" onClick={handleClearAll}>
-                            Clear All
-                        </Button>
-                    </div>
-                </Col>
-
-                {/* Right Column - Status & Results */}
-                <Col xs={24} lg={12}>
-                    {/* Status Card */}
-                    {(processing || results) && (
-                        <Card
-                            title={
-                                <Space>
-                                    {getStatusIcon()}
-                                    <span>Processing Status</span>
-                                </Space>
-                            }
-                            extra={
-                                status && (
-                                    <Tag
-                                        color={getStatusColor()}
-                                        className={status.status === 'completed' ? 'bg-primary/10 !text-primary !border-primary' : ''}
-                                    >
-                                        {status.status?.toUpperCase()}
-                                    </Tag>
-                                )
-                            }
-                            className="mb-6 rounded-xl"
-                        >
-                            {(status || processing) && (
-                                <div>
-                                    <p className="text-gray-600 mb-4">
-                                        {status?.message || 'Uploading files...'}
-                                    </p>
-                                    <Progress
-                                        percent={Math.round(progress)}
-                                        status={status?.status === 'completed' ? 'success' : 'active'}
-                                        format={() => progressLabel ? progressLabel.replace(/_/g, ' ') : `${Math.round(progress)}%`}
-                                        strokeColor={{
-                                            '0%': 'rgb(var(--primary-color))',
-                                            '100%': 'rgb(var(--tertiary-color))',
-                                        }}
-                                    />
-
-                                    {/* Processing Log */}
-                                    <ProcessingLog logs={logs} />
+                                                <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-tertiary flex items-center justify-center shadow-md">
+                                                    <span className="text-white text-[10px] font-bold">+</span>
+                                                </div>
+                                            </div>
+                                            <p className="text-base sm:text-lg font-bold text-gray-800 m-0 mb-1">
+                                                Drop your LC documents here
+                                            </p>
+                                            <p className="text-sm text-gray-400 m-0 mb-5">
+                                                or <span className="text-primary font-semibold cursor-pointer hover:underline">click to browse</span> your files
+                                            </p>
+                                            <div className="flex items-center justify-center gap-2 flex-wrap">
+                                                {['PDF', 'JPG', 'PNG', 'TXT'].map((ext) => (
+                                                    <span key={ext} className="px-3 py-1.5 rounded-lg bg-gray-50 border border-gray-100 text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+                                                        .{ext}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    </Dragger>
                                 </div>
-                            )}
 
-                            {/* Results */}
-                            {results && (
-                                <div className="mt-6">
-                                    <Alert
-                                        message="Processing Complete!"
-                                        type="success"
-                                        icon={<CheckCircleOutlined />}
-                                        className="mb-5 !bg-primary/10 !border-primary"
-                                    />
-
-                                    <Row gutter={16} className="mb-6">
-                                        <Col span={8}>
-                                            <Card className="bg-primary/10 border-0 min-h-[100px] h-full">
-                                                <Statistic
-                                                    title="Files Processed"
-                                                    value={results.files_processed}
-                                                    valueStyle={{ color: 'rgb(var(--primary-color))', fontWeight: 700 }}
-                                                />
-                                            </Card>
-                                        </Col>
-                                        <Col span={8}>
-                                            <Card className="bg-tertiary/10 border-0 min-h-[100px] h-full">
-                                                <Statistic
-                                                    title="LCs Found"
-                                                    value={results.lcs_found}
-                                                    valueStyle={{ color: 'rgb(var(--tertiary-color))', fontWeight: 700 }}
-                                                />
-                                            </Card>
-                                        </Col>
-                                        <Col span={8}>
-                                            <Card className="bg-secondary/20 border-0 min-h-[100px] h-full">
-                                                <Statistic
-                                                    title="Amendments"
-                                                    value={results.amendments_found}
-                                                    valueStyle={{ color: 'rgb(var(--secondary-color))', fontWeight: 700 }}
-                                                />
-                                            </Card>
-                                        </Col>
-                                    </Row>
-
-                                    {/* Consolidated LCs */}
-                                    {results.consolidated_lcs?.length > 0 && (
-                                        <div>
-                                            <h4 className="mb-4 text-gray-800">Consolidated LCs</h4>
-                                            {results.consolidated_lcs.map((lc, index) => (
-                                                <Card
-                                                    key={index}
-                                                    className="mb-4 !border-2 !border-primary rounded-xl"
+                                {/* File list */}
+                                {fileList.length > 0 && (
+                                    <div className="border-t border-gray-100">
+                                        <div className="flex items-center justify-between px-4 sm:px-6 py-3">
+                                            <div className="flex items-center gap-2">
+                                                <div className="w-5 h-5 rounded-md bg-primary/10 flex items-center justify-center">
+                                                    <span className="text-[10px] font-bold text-primary">{fileList.length}</span>
+                                                </div>
+                                                <span className="text-xs font-semibold text-gray-600">
+                                                    file{fileList.length > 1 ? 's' : ''} selected
+                                                </span>
+                                            </div>
+                                            <button
+                                                onClick={handleClearAll}
+                                                className="text-[11px] text-red-400 hover:text-red-500 font-semibold bg-transparent border-0 cursor-pointer flex items-center gap-1 transition-colors"
+                                            >
+                                                <DeleteOutlined /> Clear all
+                                            </button>
+                                        </div>
+                                        <div className="px-3 sm:px-4 pb-4 max-h-56 overflow-y-auto space-y-1.5" style={{ scrollbarWidth: 'thin' }}>
+                                            {fileList.map((file) => (
+                                                <div
+                                                    key={file.uid}
+                                                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-gray-50/80 border border-gray-100 group hover:border-primary/20 hover:bg-primary/[0.02] transition-all"
                                                 >
-                                                    <h4 className="text-primary mb-4">
-                                                        LC: {lc.lc_number}
-                                                    </h4>
-                                                    <Row gutter={[12, 12]} className="mb-4">
-                                                        <Col span={12}>
-                                                            <div className="text-xs text-gray-400">Issue Date</div>
-                                                            <div className="font-semibold text-gray-800">
-                                                                {lc.original_issue_date || 'N/A'}
-                                                            </div>
-                                                        </Col>
-                                                        <Col span={12}>
-                                                            <div className="text-xs text-gray-400">Amendments</div>
-                                                            <div className="font-semibold text-gray-800">
-                                                                {lc.amendments_applied}
-                                                            </div>
-                                                        </Col>
-                                                        <Col span={12}>
-                                                            <div className="text-xs text-gray-400">Conditions</div>
-                                                            <div className="font-semibold text-gray-800">
-                                                                {lc.additional_conditions?.length || 0}
-                                                            </div>
-                                                        </Col>
-                                                        <Col span={12}>
-                                                            <div className="text-xs text-gray-400">Documents</div>
-                                                            <div className="font-semibold text-gray-800">
-                                                                {lc.documents_required?.length || 0}
-                                                            </div>
-                                                        </Col>
-                                                    </Row>
-                                                    <Space wrap>
-                                                        <Button
-                                                            type="primary"
-                                                            icon={<DownloadOutlined />}
-                                                            href={`${API_BASE}${lc.download_url}`}
-                                                            download
-                                                            className="bg-primary border-primary hover:bg-primary/90"
+                                                    <div className="w-9 h-9 rounded-xl bg-white border border-gray-100 flex items-center justify-center flex-shrink-0 shadow-sm">
+                                                        <FileTextOutlined className="text-primary text-sm" />
+                                                    </div>
+                                                    <div className="flex-1 min-w-0">
+                                                        <div className="text-sm font-medium text-gray-700 truncate">{file.name}</div>
+                                                        <div className="text-[11px] text-gray-400">{fmtSize(file.size)}</div>
+                                                    </div>
+                                                    <Tooltip title="Remove">
+                                                        <button
+                                                            onClick={() => uploadProps.onRemove(file)}
+                                                            className="w-7 h-7 flex items-center justify-center rounded-lg text-gray-300 hover:bg-red-50 hover:text-red-400 transition-all border-0 bg-transparent cursor-pointer opacity-0 group-hover:opacity-100"
                                                         >
-                                                            Download JSON
-                                                        </Button>
-                                                        <Button
-                                                            icon={<EyeOutlined />}
-                                                            onClick={() =>
-                                                                window.open(`${API_BASE}${lc.download_url}`, '_blank')
-                                                            }
-                                                        >
-                                                            View
-                                                        </Button>
-                                                        <Button
-                                                            type="primary"
-                                                            icon={<OrderedListOutlined />}
-                                                            onClick={() =>
-                                                                navigate(`/${jobId}/checklist?lc=${lc.lc_number}&job_id=${jobId}`)
-                                                            }
-                                                            className="bg-tertiary border-tertiary hover:bg-tertiary/90"
-                                                        >
-                                                            Go to Checklist
-                                                        </Button>
-                                                    </Space>
-                                                </Card>
+                                                            <DeleteOutlined className="text-xs" />
+                                                        </button>
+                                                    </Tooltip>
+                                                </div>
                                             ))}
                                         </div>
-                                    )}
+                                    </div>
+                                )}
 
-                                    {/* Errors */}
-                                    {results.errors?.length > 0 && (
-                                        <Alert
-                                            message="Errors"
-                                            description={
-                                                <ul className="mb-0 pl-5">
-                                                    {results.errors.map((error, i) => (
-                                                        <li key={i}>{error}</li>
-                                                    ))}
-                                                </ul>
-                                            }
-                                            type="error"
-                                            className="mt-4"
-                                        />
-                                    )}
+                                {/* Process button */}
+                                <div className="px-4 sm:px-6 pb-6 pt-2">
+                                    <MyButton
+                                        onClick={handleProcess}
+                                        disabled={fileList.length === 0}
+                                        className="w-full !py-3.5 !text-sm !rounded-xl !font-semibold"
+                                    >
+                                        <RocketOutlined /> Start Processing
+                                    </MyButton>
                                 </div>
-                            )}
-                        </Card>
-                    )}
-                </Col>
-            </Row>
+                            </div>
 
-            <HowItWorksModal
-                open={showHowItWorks}
-                onClose={() => setShowHowItWorks(false)}
-            />
+                            {/* Accepted document types */}
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
+                                {[
+                                    { icon: <FileTextOutlined />, title: 'LC Documents', desc: 'MT700 format' },
+                                    { icon: <FileDoneOutlined />, title: 'Amendments', desc: 'MT707 format' },
+                                    { icon: <SafetyCertificateOutlined />, title: 'Supporting Docs', desc: 'Shipping & trade' },
+                                ].map((item, i) => (
+                                    <div key={i} className="flex items-center gap-3 p-3.5 bg-white rounded-xl border border-gray-100 hover:border-primary/20 hover:shadow-sm transition-all">
+                                        <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0 text-primary text-sm">
+                                            {item.icon}
+                                        </div>
+                                        <div>
+                                            <div className="text-xs font-semibold text-gray-700">{item.title}</div>
+                                            <div className="text-[11px] text-gray-400">{item.desc}</div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+
+                        {/* ── Right: How It Works + Pipeline (lg+ only) ── */}
+                        <div className="hidden lg:flex lg:flex-col gap-5">
+                            {/* How It Works — animated timeline */}
+                            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                                <div className="h-1 bg-gradient-to-r from-tertiary via-primary to-tertiary" />
+                                <div className="px-5 py-5">
+                                    <div className="flex items-center gap-2.5 mb-5">
+                                        <div className="w-8 h-8 rounded-xl bg-primary/10 flex items-center justify-center">
+                                            <QuestionCircleOutlined className="text-primary text-sm" />
+                                        </div>
+                                        <span className="text-sm font-bold text-gray-800">How It Works</span>
+                                    </div>
+
+                                    {/* Timeline */}
+                                    <div className="relative pl-1">
+                                        {/* Vertical connecting line */}
+                                        <div className="absolute left-[13px] top-3 bottom-3 w-[2px] bg-gray-100 rounded-full overflow-hidden">
+                                            <div
+                                                className="w-full bg-gradient-to-b from-primary to-tertiary rounded-full transition-all duration-700 ease-out"
+                                                style={{ height: `${(Math.min(activeStep, 4) / 4) * 100}%` }}
+                                            />
+                                        </div>
+
+                                        <div className="space-y-4">
+                                            {[
+                                                { step: 1, title: 'Upload Documents', desc: 'Drop LC originals (MT700) & amendments (MT707)', icon: <CloudUploadOutlined /> },
+                                                { step: 2, title: 'Auto Identification', desc: 'System identifies types & matches amendments', icon: <FileSearchOutlined /> },
+                                                { step: 3, title: 'Smart Consolidation', desc: 'Amendments merged into original LC', icon: <FileDoneOutlined /> },
+                                                { step: 4, title: 'Review Results', desc: 'View results & download consolidated JSON', icon: <CheckCircleOutlined /> },
+                                            ].map((item) => {
+                                                const isActive = activeStep >= item.step;
+                                                return (
+                                                    <div
+                                                        key={item.step}
+                                                        className="flex items-start gap-3 relative transition-all duration-500"
+                                                        style={{
+                                                            opacity: isActive ? 1 : 0.3,
+                                                            transform: isActive ? 'translateX(0)' : 'translateX(-6px)',
+                                                        }}
+                                                    >
+                                                        <div className={`w-[26px] h-[26px] rounded-full flex items-center justify-center flex-shrink-0 z-10 transition-all duration-500 ${
+                                                            isActive
+                                                                ? 'bg-primary shadow-md shadow-primary/25'
+                                                                : 'bg-gray-100 border border-gray-200'
+                                                        }`}>
+                                                            <span className={`text-[11px] transition-colors duration-500 ${
+                                                                isActive ? 'text-textPrimary' : 'text-gray-400'
+                                                            }`}>
+                                                                {isActive ? item.icon : item.step}
+                                                            </span>
+                                                        </div>
+                                                        <div className="pt-0.5 min-w-0">
+                                                            <div className={`text-[13px] font-semibold transition-colors duration-500 ${
+                                                                isActive ? 'text-gray-800' : 'text-gray-400'
+                                                            }`}>{item.title}</div>
+                                                            <div className="text-[11px] text-gray-400 leading-relaxed mt-0.5">{item.desc}</div>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* 7 Stage Pipeline */}
+                            <div className="rounded-2xl bg-primary p-5 relative overflow-hidden">
+                                {/* Decorative circles */}
+                                <div className="absolute -top-6 -right-6 w-20 h-20 rounded-full bg-white/[0.07]" />
+                                <div className="absolute -bottom-4 -left-4 w-16 h-16 rounded-full bg-white/[0.05]" />
+
+                                <div className="relative">
+                                    <div className="flex items-center justify-between mb-4">
+                                        <h4 className="text-sm font-bold text-textPrimary m-0">Processing Pipeline</h4>
+                                        <span className="text-[10px] font-bold text-textPrimary/80 bg-white/15 px-2 py-0.5 rounded-full">7 stages</span>
+                                    </div>
+
+                                    {/* Stages grid: 4 + 3 */}
+                                    <div className="grid grid-cols-4 gap-x-2 gap-y-3">
+                                        {STAGES.map((stage, i) => (
+                                            <div key={stage.key} className={`flex flex-col items-center gap-1.5 ${i >= 4 ? 'first:col-start-1' : ''}`}>
+                                                <div className="w-9 h-9 rounded-xl bg-white/15 backdrop-blur-sm flex items-center justify-center text-textPrimary text-sm">
+                                                    {stage.icon}
+                                                </div>
+                                                <span className="text-[9px] font-semibold text-textPrimary/80 text-center leading-tight">{stage.label}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <div className="mt-4 pt-3 border-t border-white/15">
+                                        <p className="m-0 text-[11px] text-textPrimary/90 leading-relaxed">
+                                            Upload multiple LCs and amendments — auto matched and consolidated.
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                ) : (
+                    /* ═══════════════════════════════════════════════════════
+                       PROCESSING STATE — full width with pipeline view
+                       ═══════════════════════════════════════════════════════ */
+                    <div className="space-y-5">
+                        {/* Pipeline stages */}
+                        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6">
+                            <div className="flex items-center justify-between mb-5">
+                                <div className="flex items-center gap-3">
+                                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${
+                                        status?.status === 'failed' ? 'bg-red-50' : 'bg-primary/10'
+                                    }`}>
+                                        {status?.status === 'failed'
+                                            ? <CloseCircleOutlined className="text-red-500" />
+                                            : <LoadingOutlined className="text-primary" />
+                                        }
+                                    </div>
+                                    <div>
+                                        <h3 className="text-sm font-bold text-gray-800 m-0">
+                                            {status?.status === 'failed' ? 'Processing Failed' : 'Processing Pipeline'}
+                                        </h3>
+                                        <p className="text-[11px] text-gray-400 m-0">
+                                            {status?.message || 'Uploading files...'}
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="flex items-center gap-3">
+                                    {status && (
+                                        <span className={`text-[11px] font-bold uppercase px-3 py-1.5 rounded-full ${
+                                            status.status === 'completed' ? 'bg-green-50 text-green-600' :
+                                            status.status === 'failed' ? 'bg-red-50 text-red-600' :
+                                            'bg-primary/10 text-primary'
+                                        }`}>
+                                            {status.status}
+                                        </span>
+                                    )}
+                                    <div className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 rounded-full">
+                                        <ClockCircleOutlined className="text-gray-400 text-[10px]" />
+                                        <span className="font-mono text-xs font-bold text-gray-600">{fmt(elapsed)}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Stage pipeline visual */}
+                            <div className="flex items-center gap-1 mb-5">
+                                {STAGES.map((stage, i) => {
+                                    const stageIdx = STAGES.findIndex((s) => s.key === currentStageKey);
+                                    const thisIdx = i;
+                                    const isCompleted = stageIdx > thisIdx || progress === 100;
+                                    const isCurrent = stageIdx === thisIdx && progress < 100;
+                                    return (
+                                        <Tooltip key={stage.key} title={stage.label}>
+                                            <div className="flex-1 flex flex-col items-center gap-1.5">
+                                                <div className={`w-full h-2 rounded-full transition-all duration-500 ${
+                                                    isCompleted ? 'bg-primary' :
+                                                    isCurrent ? 'bg-primary/40 animate-pulse' :
+                                                    'bg-gray-100'
+                                                }`} />
+                                                <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs transition-all duration-500 ${
+                                                    isCompleted ? 'bg-primary text-textPrimary' :
+                                                    isCurrent ? 'bg-primary/15 text-primary ring-2 ring-primary/30' :
+                                                    'bg-gray-50 text-gray-300'
+                                                }`}>
+                                                    {isCompleted ? <CheckCircleOutlined /> : stage.icon}
+                                                </div>
+                                                <span className={`text-[10px] font-semibold transition-colors ${
+                                                    isCompleted ? 'text-primary' :
+                                                    isCurrent ? 'text-primary' :
+                                                    'text-gray-300'
+                                                }`}>
+                                                    {stage.label}
+                                                </span>
+                                            </div>
+                                        </Tooltip>
+                                    );
+                                })}
+                            </div>
+
+                            {/* Progress bar */}
+                            <Progress
+                                percent={Math.round(progress)}
+                                status={status?.status === 'completed' ? 'success' : status?.status === 'failed' ? 'exception' : 'active'}
+                                strokeColor={{
+                                    '0%': 'rgb(var(--primary-color))',
+                                    '100%': 'rgb(var(--tertiary-color))',
+                                }}
+                                size="small"
+                            />
+                        </div>
+
+                        {/* Two-column: Log + Sidebar */}
+                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                            {/* Processing Log - main area */}
+                            <div className="lg:col-span-2">
+                                <ProcessingLog logs={logs} />
+                            </div>
+
+                            {/* Sidebar */}
+                            <div className="space-y-4">
+                                {/* Job files */}
+                                {jobFiles.length > 0 && (
+                                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                                        <div className="flex items-center gap-2 px-4 py-3 border-b border-gray-100">
+                                            <FileTextOutlined className="text-primary text-xs" />
+                                            <span className="text-xs font-bold text-gray-600 uppercase tracking-wide">Files in Job</span>
+                                            <span className="ml-auto text-[10px] text-gray-400 bg-gray-50 px-2 py-0.5 rounded-full">{jobFiles.length}</span>
+                                        </div>
+                                        <div className="p-3 space-y-1 max-h-40 overflow-y-auto" style={{ scrollbarWidth: 'thin' }}>
+                                            {jobFiles.map((name, i) => (
+                                                <div key={i} className="flex items-center gap-2 px-2.5 py-1.5 bg-primary/[0.03] rounded-lg">
+                                                    <FileTextOutlined className="text-primary/50 text-[10px]" />
+                                                    <span className="text-xs text-gray-600 truncate">{name}</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Warnings */}
+                                {warnings.length > 0 && (
+                                    <div className="bg-white rounded-2xl border border-orange-200 overflow-hidden">
+                                        <div className="flex items-center gap-2 px-4 py-2.5 bg-orange-50 border-b border-orange-100">
+                                            <WarningOutlined className="text-orange-500 text-xs" />
+                                            <span className="text-xs font-bold text-orange-700 uppercase tracking-wide">Warnings</span>
+                                            <span className="ml-auto text-[10px] text-orange-400 bg-orange-100 px-2 py-0.5 rounded-full">{warnings.length}</span>
+                                        </div>
+                                        <div className="p-3 space-y-1.5 max-h-44 overflow-y-auto" style={{ scrollbarWidth: 'thin' }}>
+                                            {warnings.map((w, i) => {
+                                                const isCritical = typeof w === 'object' && w.level === 'critical';
+                                                const text = typeof w === 'object' ? w.message : w;
+                                                return (
+                                                    <div key={i} className={`flex items-start gap-2 p-2 rounded-lg text-xs ${isCritical ? 'bg-red-50' : 'bg-orange-50/50'}`}>
+                                                        <ExclamationCircleOutlined className={`flex-shrink-0 mt-0.5 text-[10px] ${isCritical ? 'text-red-400' : 'text-orange-400'}`} />
+                                                        <span className={isCritical ? 'text-red-700' : 'text-orange-700'}>{text}</span>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Type summary chips */}
+                                {status?.type_summary && Object.keys(status.type_summary).length > 0 && (
+                                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                                        <div className="flex items-center gap-2 px-4 py-3 border-b border-gray-100">
+                                            <FileDoneOutlined className="text-primary text-xs" />
+                                            <span className="text-xs font-bold text-gray-600 uppercase tracking-wide">Detected Types</span>
+                                        </div>
+                                        <div className="p-3 flex flex-wrap gap-1.5">
+                                            {Object.entries(status.type_summary).map(([type, count]) => (
+                                                <span key={type} className="inline-flex items-center gap-1 px-2.5 py-1 bg-primary/5 border border-primary/15 rounded-lg text-[11px]">
+                                                    <span className="text-gray-600">{type}</span>
+                                                    <span className="font-bold text-primary">{count}</span>
+                                                </span>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Uploaded files list */}
+                                {fileList.length > 0 && (
+                                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                                        <div className="flex items-center gap-2 px-4 py-3 border-b border-gray-100">
+                                            <CloudUploadOutlined className="text-primary text-xs" />
+                                            <span className="text-xs font-bold text-gray-600 uppercase tracking-wide">Uploaded</span>
+                                            <span className="ml-auto text-[10px] text-gray-400 bg-gray-50 px-2 py-0.5 rounded-full">{fileList.length}</span>
+                                        </div>
+                                        <div className="p-3 space-y-1 max-h-32 overflow-y-auto" style={{ scrollbarWidth: 'thin' }}>
+                                            {fileList.map((file) => (
+                                                <div key={file.uid} className="flex items-center gap-2 px-2.5 py-1.5 bg-gray-50 rounded-lg">
+                                                    <FileTextOutlined className="text-gray-400 text-[10px]" />
+                                                    <span className="text-xs text-gray-500 truncate">{file.name}</span>
+                                                    <span className="text-[10px] text-gray-300 ml-auto flex-shrink-0">{fmtSize(file.size)}</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                )}
             </div>
+
+            <HowItWorksModal open={showHowItWorks} onClose={() => setShowHowItWorks(false)} />
         </div>
     );
 };
