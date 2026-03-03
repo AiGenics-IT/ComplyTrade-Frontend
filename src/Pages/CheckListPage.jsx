@@ -32,6 +32,7 @@ import MyButton from '../Components/Button/MyButton';
 import { RULESET_OPTIONS } from '../utils';
 import MyCheckbox from '../Components/Checkbox/MyCheckbox';
 import PDFViewerModal from '../Components/pdf/PDFViewerModal';
+import VesselTracking from '../Components/Checklist/VesselTracking';
 
 const { TextArea } = Input;
 
@@ -90,12 +91,19 @@ const ChecklistPage = () => {
   const [selectedIndex, setSelectedIndex] = useState(null);
   const [error, setError] = useState(null);
   const [filter, setFilter] = useState('all');
+  const [mt700Expanded, setMt700Expanded] = useState(false);
 
   // Verification state
   const [verificationId, setVerificationId] = useState(null);
   const [verificationSummary, setVerificationSummary] = useState(null);
   const [mt700Compliance, setMt700Compliance] = useState(null);
   const [amendmentCompliance, setAmendmentCompliance] = useState(null);
+  const [urr725Compliance, setUrr725Compliance] = useState(null);
+  const [isbp821Compliance, setIsbp821Compliance] = useState(null);
+  const [isp98Compliance, setIsp98Compliance] = useState(null);
+  const [feManualCompliance, setFeManualCompliance] = useState(null);
+  const [vesselCompliance, setVesselCompliance] = useState(null);
+  const [amountDateCompliance, setAmountDateCompliance] = useState(null);
   const [verifying, setVerifying] = useState(false);
   const [progressLogs, setProgressLogs] = useState([]);
   const [showProgress, setShowProgress] = useState(false);
@@ -340,6 +348,12 @@ const ChecklistPage = () => {
       setVerificationSummary(summary);
       setMt700Compliance(vd.mt700_compliance || null);
       setAmendmentCompliance(vd.amendment_compliance || null);
+      setUrr725Compliance(vd.urr725_compliance || null);
+      setIsbp821Compliance(vd.isbp821_compliance || null);
+      setIsp98Compliance(vd.isp98_compliance || null);
+      setFeManualCompliance(vd.fe_manual_compliance || null);
+      setVesselCompliance(vd.vessel_compliance || null);
+      setAmountDateCompliance(vd.amount_date_compliance || null);
 
       // Map results to points
       const updated = checklistPoints.map((p) => ({ ...p }));
@@ -460,6 +474,12 @@ const ChecklistPage = () => {
             setVerificationSummary(summary);
             setMt700Compliance(vd.mt700_compliance || null);
             setAmendmentCompliance(vd.amendment_compliance || null);
+            setUrr725Compliance(vd.urr725_compliance || null);
+            setIsbp821Compliance(vd.isbp821_compliance || null);
+            setIsp98Compliance(vd.isp98_compliance || null);
+            setFeManualCompliance(vd.fe_manual_compliance || null);
+            setVesselCompliance(vd.vessel_compliance || null);
+            setAmountDateCompliance(vd.amount_date_compliance || null);
             // Map results to points via functional update
             setPoints((prev) => {
               const updated = prev.map((p) => ({ ...p }));
@@ -1097,18 +1117,52 @@ const ChecklistPage = () => {
               )}
             </div>
 
-            {/* Add clause button */}
-            {/* <div className="p-3 border-t border-gray-200 bg-white">
-              <Button
-                type="primary"
-                block
-                icon={<PlusOutlined />}
-                onClick={() => openEditModal()}
-                className="bg-primary border-primary"
-              >
-                Add Manual Clause
-              </Button>
-            </div> */}
+            {/* ── MT700 Fields Collapsible ── */}
+            {Object.keys(simpleFields).length > 0 && (
+              <div className="border-t border-gray-200 flex-shrink-0">
+                <button
+                  onClick={() => setMt700Expanded(!mt700Expanded)}
+                  className="w-full px-4 py-2.5 flex items-center justify-between bg-gray-50 hover:bg-gray-100 transition-colors cursor-pointer border-0 text-left"
+                >
+                  <span className="text-xs font-bold text-gray-500 uppercase tracking-wider flex items-center gap-2">
+                    <FileTextOutlined className="text-primary" />
+                    MT700 Fields
+                    <span className="text-[10px] font-normal text-gray-400 bg-gray-200 px-1.5 py-0.5 rounded-full">
+                      {Object.keys(simpleFields).length}
+                    </span>
+                  </span>
+                  <span className={`text-gray-400 text-xs transition-transform ${mt700Expanded ? 'rotate-180' : ''}`}>
+                    ▼
+                  </span>
+                </button>
+                {mt700Expanded && (
+                  <div className="max-h-[300px] overflow-y-auto" style={{ scrollbarWidth: 'thin' }}>
+                    <div className="p-2 space-y-0.5">
+                      {Object.entries(simpleFields).map(([key, field]) => (
+                        <div
+                          key={key}
+                          className={`flex justify-between items-start py-1.5 px-2.5 rounded-lg text-xs ${
+                            field.amended ? 'bg-orange-50 border border-orange-100' : 'hover:bg-gray-50'
+                          }`}
+                        >
+                          <span className="text-gray-400 font-medium min-w-[110px] flex-shrink-0">
+                            {field.swift_field && (
+                              <code className="text-[10px] text-gray-400 font-mono mr-1">{field.swift_field}</code>
+                            )}
+                            {key.replace(/_/g, ' ')}
+                          </span>
+                          <span className="text-gray-700 text-right flex-1 break-all ml-2 max-w-[55%]">
+                            {String(field.value || '').substring(0, 60)}
+                            {String(field.value || '').length > 60 ? '...' : ''}
+                            {field.amended && <span className="ml-1 text-orange-500 text-[10px]">⚡</span>}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* ── Right Pane ── */}
@@ -1523,8 +1577,107 @@ const ChecklistPage = () => {
                     );
                   })()}
 
+                  {/* ── Generic Ruleset Compliance Sections ── */}
+                  {[
+                    { data: urr725Compliance, title: 'URR 725 Compliance', color: 'bg-indigo-500' },
+                    { data: isbp821Compliance, title: 'ISBP 821 Compliance', color: 'bg-purple-500' },
+                    { data: isp98Compliance, title: 'ISP98 Compliance', color: 'bg-teal-500' },
+                    { data: feManualCompliance, title: 'FE Manual Compliance', color: 'bg-cyan-500' },
+                    { data: vesselCompliance, title: 'Vessel Compliance', color: 'bg-sky-500' },
+                    { data: amountDateCompliance, title: 'Amount & Date Compliance', color: 'bg-amber-500' },
+                  ].map(({ data: compData, title: compTitle, color: dotColor }) => {
+                    if (!compData) return null;
+                    const checks = compData.checks || compData.results || [];
+                    const summary = compData.summary || {};
+                    const overallCompliant = compData.overall_compliant ?? compData.compliant;
+                    return (
+                      <div key={compTitle}>
+                        <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3 flex items-center gap-2">
+                          <span className={`w-2 h-2 rounded-full ${dotColor}`} />
+                          {compTitle}
+                        </h4>
+
+                        {/* Summary cards */}
+                        {(summary.total != null || overallCompliant != null) && (
+                          <div className="flex gap-3 mb-4">
+                            {summary.total != null && (
+                              <div className="flex-1 px-4 py-3 rounded-xl bg-gray-50 border border-gray-200">
+                                <div className="text-2xl font-bold text-gray-700">{summary.total}</div>
+                                <div className="text-xs text-gray-500">Total Checks</div>
+                              </div>
+                            )}
+                            {summary.compliant != null && (
+                              <div className="flex-1 px-4 py-3 rounded-xl bg-green-50 border border-green-100">
+                                <div className="text-2xl font-bold text-green-600">{summary.compliant}</div>
+                                <div className="text-xs text-gray-500">Passed</div>
+                              </div>
+                            )}
+                            {summary.non_compliant != null && (
+                              <div className="flex-1 px-4 py-3 rounded-xl bg-red-50 border border-red-100">
+                                <div className="text-2xl font-bold text-red-500">{summary.non_compliant}</div>
+                                <div className="text-xs text-gray-500">Failed</div>
+                              </div>
+                            )}
+                            {overallCompliant != null && !summary.total && (
+                              <div className={`flex-1 px-4 py-3 rounded-xl border ${overallCompliant ? 'bg-green-50 border-green-100' : 'bg-red-50 border-red-100'}`}>
+                                <div className={`text-sm font-bold ${overallCompliant ? 'text-green-600' : 'text-red-500'}`}>
+                                  {overallCompliant ? 'COMPLIANT' : 'NON-COMPLIANT'}
+                                </div>
+                                <div className="text-xs text-gray-500">Overall Status</div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Checks list */}
+                        {checks.length > 0 && (
+                          <div className="space-y-2 mb-5">
+                            {checks.map((c, ci) => {
+                              const st = c.status || (c.compliant === true ? 'pass' : c.compliant === false ? 'fail' : 'info');
+                              const ref = c.rule_reference || {};
+                              const refTxt = ref.article ? `Art ${ref.article}${ref.sub_article ? ' §' + ref.sub_article : ''}` : '';
+                              return (
+                                <div
+                                  key={ci}
+                                  className={`flex items-start gap-3 p-3 rounded-xl border ${
+                                    st === 'fail' ? 'bg-red-50/50 border-red-200 border-l-4 border-l-red-500'
+                                    : st === 'warning' ? 'bg-orange-50/50 border-orange-200 border-l-4 border-l-orange-400'
+                                    : 'bg-white border-gray-200'
+                                  }`}
+                                >
+                                  <span className={`text-base mt-0.5 flex-shrink-0 ${
+                                    st === 'pass' ? 'text-green-500' : st === 'fail' ? 'text-red-500' : st === 'warning' ? 'text-orange-400' : 'text-blue-500'
+                                  }`}>
+                                    {st === 'pass' ? <CheckCircleOutlined /> : st === 'fail' ? <CloseCircleOutlined /> : st === 'warning' ? <ExclamationCircleOutlined /> : <InfoCircleOutlined />}
+                                  </span>
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="text-xs font-bold text-gray-500 uppercase">{(c.check || c.name || '').replace(/_/g, ' ')}</span>
+                                      {refTxt && <span className="text-[10px] font-bold text-primary bg-primary/10 px-1.5 py-0.5 rounded">[{refTxt}]</span>}
+                                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                        st === 'pass' ? 'bg-green-100 text-green-700' : st === 'fail' ? 'bg-red-100 text-red-600' : st === 'warning' ? 'bg-orange-100 text-orange-600' : 'bg-blue-100 text-blue-600'
+                                      }`}>
+                                        {st === 'pass' ? 'TRUE' : st === 'fail' ? 'FALSE' : st.toUpperCase()}
+                                      </span>
+                                    </div>
+                                    <div className="text-xs text-gray-500 mt-1 leading-relaxed">{c.detail || ''}</div>
+                                    {c.severity && <span className="text-[10px] text-gray-400 mt-0.5 inline-block">Severity: {c.severity}</span>}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {checks.length === 0 && (
+                          <div className="text-xs text-gray-400 mb-5 italic">No checks available for this ruleset.</div>
+                        )}
+                      </div>
+                    );
+                  })}
+
                   {/* Empty state when no compliance data */}
-                  {!mt700Compliance && !amendmentCompliance && (
+                  {!mt700Compliance && !amendmentCompliance && !urr725Compliance && !isbp821Compliance && !isp98Compliance && !feManualCompliance && !vesselCompliance && !amountDateCompliance && (
                     <div className="flex flex-col items-center justify-center text-center py-16">
                       <div className="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-3">
                         <InfoCircleOutlined className="text-3xl text-gray-300" />
@@ -1636,6 +1789,16 @@ const ChecklistPage = () => {
         onClose={() => setReportModalVisible(false)}
         document={reportDoc}
         jobId={jobId}
+      />
+
+      {/* Vessel Tracking */}
+      <VesselTracking
+        autoVesselName={
+          simpleFields?.Vessel_Name?.value ||
+          simpleFields?.vessel_name?.value ||
+          lcData?.consolidated_fields?.Vessel_Name?.value ||
+          ''
+        }
       />
     </div>
   );

@@ -58,6 +58,7 @@ const CreateNewProject = () => {
     const [logs, setLogs] = useState([]);
     const [jobFiles, setJobFiles] = useState([]);
     const [warnings, setWarnings] = useState([]);
+    const [pollError, setPollError] = useState(null);
     const lastLogCountRef = useRef(0);
     const [elapsedSeconds, setElapsedSeconds] = useState(0);
     const [timerRunning, setTimerRunning] = useState(false);
@@ -96,10 +97,19 @@ const CreateNewProject = () => {
 
     useEffect(() => {
         if (!jobId || !processing) return;
-        const interval = setInterval(async () => {
+        let cancelled = false;
+        let timerId = null;
+
+        const poll = async () => {
+            if (cancelled) return;
             try {
-                const res = await fetch(`${API_BASE}/api/status/${jobId}`);
+                const url = `${API_BASE}/api/status/${jobId}`;
+                const res = await fetch(url);
+                if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
                 const data = await res.json();
+                if (cancelled) return;
+
+                setPollError(null);
                 setStatus(data);
                 if (data.filenames?.length) setJobFiles(data.filenames);
                 if (data.warnings?.length) setWarnings(data.warnings);
@@ -108,10 +118,9 @@ const CreateNewProject = () => {
                     const stage = data.current_stage || 'upload';
                     setProgress(STAGE_PROGRESS[stage] || 10);
                     setProgressLabel(stage);
-                    const progressLog = data.progress_log || [];
-                    if (progressLog.length > lastLogCountRef.current) {
-                        setLogs((prev) => [...prev, ...progressLog.slice(lastLogCountRef.current)]);
-                        lastLogCountRef.current = progressLog.length;
+                    // Direct-set the full progress_log array (no incremental ref tracking)
+                    if (data.progress_log?.length) {
+                        setLogs(data.progress_log);
                     }
                 }
                 if (data.status === 'completed') {
@@ -119,20 +128,30 @@ const CreateNewProject = () => {
                     setProgressLabel('summary');
                     setTimerRunning(false);
                     setFinalElapsed(elapsedSeconds);
-                    clearInterval(interval);
                     navigate(`/projects/${jobId}`);
+                    return; // stop polling
                 } else if (data.status === 'failed') {
                     setTimerRunning(false);
                     setFinalElapsed(elapsedSeconds);
-                    clearInterval(interval);
                     setProcessing(false);
                     message.error(data.message || 'Processing failed');
+                    return; // stop polling
                 }
             } catch (err) {
                 console.error('Status check failed:', err);
+                if (!cancelled) setPollError(err.message);
             }
-        }, 2000);
-        return () => clearInterval(interval);
+            // Schedule next poll
+            if (!cancelled) { timerId = setTimeout(poll, 2000); }
+        };
+
+        // Immediate first poll
+        poll();
+
+        return () => {
+            cancelled = true;
+            if (timerId) clearTimeout(timerId);
+        };
     }, [jobId, processing]);
 
     const uploadProps = {
@@ -154,6 +173,7 @@ const CreateNewProject = () => {
         setProgressLabel('');
         setLogs([]);
         setWarnings([]);
+        setPollError(null);
         lastLogCountRef.current = 0;
         setElapsedSeconds(0);
         setTimerRunning(true);
@@ -186,6 +206,7 @@ const CreateNewProject = () => {
         setLogs([]);
         setJobFiles([]);
         setWarnings([]);
+        setPollError(null);
         lastLogCountRef.current = 0;
         setElapsedSeconds(0);
         setTimerRunning(false);
@@ -200,9 +221,9 @@ const CreateNewProject = () => {
     const currentStageKey = progressLabel.replace(/ /g, '_');
 
     return (
-        <div className="min-h-screen bg-gray-50 relative">
+        <div className="min-h-screen relative">
             {/* ─── Floating Toast ─── */}
-            {/* {(timerRunning || finalElapsed !== null) && (
+            {(timerRunning || finalElapsed !== null) && (
                 <div className="fixed top-2 right-4 z-50 w-[340px] rounded-2xl bg-white shadow-xl border border-gray-100 overflow-hidden">
                     <div className="h-1 bg-gradient-to-r from-primary to-tertiary" />
                     <div className="flex items-center gap-3 px-4 py-3">
@@ -219,7 +240,7 @@ const CreateNewProject = () => {
                         </div>
                     </div>
                 </div>
-            )} */}
+            )}
 
             <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
                 {/* ─── Header ─── */}
@@ -496,10 +517,10 @@ const CreateNewProject = () => {
                                             {status.status}
                                         </span>
                                     )}
-                                    <div className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 rounded-full">
+                                    {/* <div className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 rounded-full">
                                         <ClockCircleOutlined className="text-gray-400 text-[10px]" />
                                         <span className="font-mono text-xs font-bold text-gray-600">{fmt(elapsed)}</span>
-                                    </div>
+                                    </div> */}
                                 </div>
                             </div>
 
@@ -554,7 +575,7 @@ const CreateNewProject = () => {
                         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                             {/* Processing Log - main area */}
                             <div className="lg:col-span-2">
-                                <ProcessingLog logs={logs} />
+                                <ProcessingLog logs={logs} isActive={timerRunning} error={pollError} />
                             </div>
 
                             {/* Sidebar */}
