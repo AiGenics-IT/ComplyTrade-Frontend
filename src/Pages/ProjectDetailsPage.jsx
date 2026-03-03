@@ -939,52 +939,52 @@ const ProjectDetailsPage = () => {
                 className="mb-4 shadow-md hover:shadow-lg transition-all border-2 border-primary/20 rounded-xl overflow-hidden"
             >
                 {/* Header */}
-                <div className="bg-gradient-to-r from-primary to-primary/80 -mx-6 -mt-6 px-6 py-4 mb-4">
-                    <div className="flex justify-between items-start">
-                        <div>
-                            <Tag style={{ background: 'rgb(var(--primary-text-color))' }} className="text-primary font-semibold mb-2">
-                                CONSOLIDATED LC (FINAL)
-                            </Tag>
-                            <Title level={4} className="!text-textPrimary !mb-1">
-                                LC: <HighlightText text={doc.lc_number} search={categorySearch} />
-                            </Title>
+                <div className="bg-gradient-to-r from-primary to-primary/80 -mx-6 -mt-6 px-6 py-4">
+                    <Tag style={{ background: 'rgb(var(--primary-text-color))' }} className="text-primary font-semibold mb-2">
+                        CONSOLIDATED LC (FINAL)
+                    </Tag>
+                    <Title level={4} className="!text-textPrimary !m-0">
+                        LC: <HighlightText text={doc.lc_number} search={categorySearch} />
+                    </Title>
+                </div>
+
+                {/* Stat Strip */}
+                <div className="grid grid-cols-4 -mx-6 mb-4 border-b border-gray-100">
+                    <div className="flex flex-col items-center justify-center py-3 px-2 gap-0.5 border-r border-gray-100">
+                        <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center mb-1">
+                            <CalendarOutlined className="text-primary text-sm" />
                         </div>
-                        {/* {doc.download_url && (
-                            <a
-                                href={`${import.meta.env.VITE_APP_API_BASE}${doc.download_url}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
-                                <MyButton className="!bg-textPrimary !text-primary hover:!bg-textPrimary/90 !border-0">
-                                    📥 Download
-                                </MyButton>
-                            </a>
-                        )} */}
-                    </div>
-                    {/* Stat pills */}
-                    <div className="flex flex-wrap gap-2 mt-3">
-                        {doc.original_issue_date && (
-                            <span className="inline-flex items-center gap-1.5 bg-white/15 text-white text-[11px] font-medium px-2.5 py-1 rounded-full">
-                                <CalendarOutlined className="text-white/70" />
-                                Issue: {doc.original_issue_date}
-                            </span>
-                        )}
-                        <span className="inline-flex items-center gap-1.5 bg-white/15 text-white text-[11px] font-medium px-2.5 py-1 rounded-full">
-                            <EditOutlined className="text-white/70" />
-                            {doc.amendments_applied ?? 0} Amendment{doc.amendments_applied !== 1 ? 's' : ''} Applied
+                        <span className="text-[13px] font-bold text-gray-800 leading-tight text-center">
+                            {doc.original_issue_date || '—'}
                         </span>
-                        {additionalConditions.length > 0 && (
-                            <span className="inline-flex items-center gap-1.5 bg-white/15 text-white text-[11px] font-medium px-2.5 py-1 rounded-full">
-                                <FileTextOutlined className="text-white/70" />
-                                {additionalConditions.length} Condition{additionalConditions.length !== 1 ? 's' : ''}
-                            </span>
-                        )}
-                        {documentsRequired.length > 0 && (
-                            <span className="inline-flex items-center gap-1.5 bg-white/15 text-white text-[11px] font-medium px-2.5 py-1 rounded-full">
-                                <FileDoneOutlined className="text-white/70" />
-                                {documentsRequired.length} Doc{documentsRequired.length !== 1 ? 's' : ''} Required
-                            </span>
-                        )}
+                        <span className="text-[10px] text-gray-400 uppercase tracking-wide">Issue Date</span>
+                    </div>
+                    <div className="flex flex-col items-center justify-center py-3 px-2 gap-0.5 border-r border-gray-100">
+                        <div className="w-7 h-7 rounded-lg bg-orange-50 flex items-center justify-center mb-1">
+                            <EditOutlined className="text-orange-500 text-sm" />
+                        </div>
+                        <span className="text-[20px] font-bold text-orange-500 leading-tight">
+                            {doc.amendments_applied ?? 0}
+                        </span>
+                        <span className="text-[10px] text-gray-400 uppercase tracking-wide">Amendments</span>
+                    </div>
+                    <div className="flex flex-col items-center justify-center py-3 px-2 gap-0.5 border-r border-gray-100">
+                        <div className="w-7 h-7 rounded-lg bg-blue-50 flex items-center justify-center mb-1">
+                            <FileTextOutlined className="text-blue-500 text-sm" />
+                        </div>
+                        <span className="text-[20px] font-bold text-blue-500 leading-tight">
+                            {additionalConditions.length}
+                        </span>
+                        <span className="text-[10px] text-gray-400 uppercase tracking-wide">Conditions</span>
+                    </div>
+                    <div className="flex flex-col items-center justify-center py-3 px-2 gap-0.5">
+                        <div className="w-7 h-7 rounded-lg bg-purple-50 flex items-center justify-center mb-1">
+                            <FileDoneOutlined className="text-purple-500 text-sm" />
+                        </div>
+                        <span className="text-[20px] font-bold text-purple-500 leading-tight">
+                            {documentsRequired.length}
+                        </span>
+                        <span className="text-[10px] text-gray-400 uppercase tracking-wide">Docs Required</span>
                     </div>
                 </div>
 
