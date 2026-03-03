@@ -160,6 +160,7 @@ const ProjectDetailsPage = () => {
     // Stamp detail modal state
     const [stampModalVisible, setStampModalVisible] = useState(false);
     const [stampModalData, setStampModalData] = useState(null);
+    const [warnModalVisible, setWarnModalVisible] = useState(false);
 
     // Refs for category cards
     const categoryRefs = useRef({});
@@ -947,9 +948,6 @@ const ProjectDetailsPage = () => {
                             <Title level={4} className="!text-textPrimary !mb-1">
                                 LC: <HighlightText text={doc.lc_number} search={categorySearch} />
                             </Title>
-                            <Text className="text-textPrimary/80 text-sm">
-                                {doc.amendments_applied} Amendment(s) Applied • Issue Date: {doc.original_issue_date}
-                            </Text>
                         </div>
                         {/* {doc.download_url && (
                             <a
@@ -962,6 +960,31 @@ const ProjectDetailsPage = () => {
                                 </MyButton>
                             </a>
                         )} */}
+                    </div>
+                    {/* Stat pills */}
+                    <div className="flex flex-wrap gap-2 mt-3">
+                        {doc.original_issue_date && (
+                            <span className="inline-flex items-center gap-1.5 bg-white/15 text-white text-[11px] font-medium px-2.5 py-1 rounded-full">
+                                <CalendarOutlined className="text-white/70" />
+                                Issue: {doc.original_issue_date}
+                            </span>
+                        )}
+                        <span className="inline-flex items-center gap-1.5 bg-white/15 text-white text-[11px] font-medium px-2.5 py-1 rounded-full">
+                            <EditOutlined className="text-white/70" />
+                            {doc.amendments_applied ?? 0} Amendment{doc.amendments_applied !== 1 ? 's' : ''} Applied
+                        </span>
+                        {additionalConditions.length > 0 && (
+                            <span className="inline-flex items-center gap-1.5 bg-white/15 text-white text-[11px] font-medium px-2.5 py-1 rounded-full">
+                                <FileTextOutlined className="text-white/70" />
+                                {additionalConditions.length} Condition{additionalConditions.length !== 1 ? 's' : ''}
+                            </span>
+                        )}
+                        {documentsRequired.length > 0 && (
+                            <span className="inline-flex items-center gap-1.5 bg-white/15 text-white text-[11px] font-medium px-2.5 py-1 rounded-full">
+                                <FileDoneOutlined className="text-white/70" />
+                                {documentsRequired.length} Doc{documentsRequired.length !== 1 ? 's' : ''} Required
+                            </span>
+                        )}
                     </div>
                 </div>
 
@@ -1340,6 +1363,7 @@ const ProjectDetailsPage = () => {
 
     const categories = getCategoryConfig();
     const hasErrors = results?.errors && results.errors.length > 0;
+    const hasWarnings = results?.warnings && results.warnings.length > 0;
 
     return (
         <div className="min-h-screen p-4">
@@ -1368,6 +1392,23 @@ const ProjectDetailsPage = () => {
                             </div>
 
                             <div className="flex gap-2 flex-wrap">
+                                {/* Warnings / Errors Modal Button */}
+                                {(hasWarnings || hasErrors) && (
+                                    <button
+                                        onClick={() => setWarnModalVisible(true)}
+                                        className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                                            hasErrors
+                                                ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100'
+                                                : 'border-amber-200 bg-amber-50 text-amber-600 hover:bg-amber-100'
+                                        }`}
+                                    >
+                                        <WarningOutlined />
+                                        {hasErrors && `${results.errors.length} Error${results.errors.length > 1 ? 's' : ''}`}
+                                        {hasErrors && hasWarnings && ' · '}
+                                        {hasWarnings && `${results.warnings.length} Warning${results.warnings.length > 1 ? 's' : ''}`}
+                                    </button>
+                                )}
+
                                 {/* Summary Popover */}
                                 <Popover
                                     content={summaryContent}
@@ -1617,6 +1658,99 @@ const ProjectDetailsPage = () => {
                     </MyButton>
                 </div>
             </div>
+
+            {/* ─── Warnings / Errors Modal ─── */}
+            <Modal
+                open={warnModalVisible}
+                onCancel={() => setWarnModalVisible(false)}
+                footer={null}
+                centered
+                width={560}
+                title={null}
+                closeIcon={null}
+                destroyOnClose
+                bodyStyle={{ padding: 0 }}
+                style={{ padding: 0 }}
+            >
+                {/* Header */}
+                <div className={`px-5 py-4 flex items-center justify-between rounded-t-lg ${hasErrors ? 'bg-gradient-to-r from-red-500 to-red-600' : 'bg-gradient-to-r from-amber-400 to-amber-500'}`}>
+                    <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-lg bg-white/20 flex items-center justify-center text-white text-base">
+                            <WarningOutlined />
+                        </div>
+                        <div>
+                            <h3 className="m-0 text-sm font-bold text-white">Issues Found</h3>
+                            <p className="m-0 text-[11px] text-white/70">
+                                {[
+                                    hasErrors && `${results.errors.length} error${results.errors.length > 1 ? 's' : ''}`,
+                                    hasWarnings && `${results.warnings.length} warning${results.warnings.length > 1 ? 's' : ''}`,
+                                ].filter(Boolean).join(' · ')}
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        onClick={() => setWarnModalVisible(false)}
+                        className="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white border-0 cursor-pointer transition-colors text-xs"
+                    >
+                        <ExclamationCircleOutlined style={{ display: 'none' }} />✕
+                    </button>
+                </div>
+
+                {/* Body */}
+                <div className="p-5 space-y-4 max-h-[60vh] overflow-y-auto">
+                    {/* Errors */}
+                    {hasErrors && (
+                        <div>
+                            <h4 className="text-xs font-bold text-red-600 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                                <span className="w-2 h-2 rounded-full bg-red-500 inline-block" />
+                                Errors ({results.errors.length})
+                            </h4>
+                            <div className="space-y-2">
+                                {results.errors.map((err, i) => (
+                                    <div key={i} className="p-3 bg-red-50 border-l-4 border-red-500 rounded-r-lg">
+                                        <p className="text-xs text-red-700 m-0 font-medium">
+                                            {typeof err === 'string' ? err : err?.message || JSON.stringify(err)}
+                                        </p>
+                                        {err?.type && <span className="text-[10px] text-red-400 font-mono mt-1 block">{err.type}</span>}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Warnings */}
+                    {hasWarnings && (
+                        <div>
+                            <h4 className="text-xs font-bold text-amber-600 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                                <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
+                                Warnings ({results.warnings.length})
+                            </h4>
+                            <div className="space-y-2">
+                                {results.warnings.map((warn, i) => (
+                                    <div key={i} className="p-3 bg-amber-50 border-l-4 border-amber-400 rounded-r-lg">
+                                        <div className="flex items-start justify-between gap-2">
+                                            <p className="text-xs text-amber-800 m-0 font-medium flex-1">
+                                                {typeof warn === 'string' ? warn : warn?.message || JSON.stringify(warn)}
+                                            </p>
+                                            {warn?.severity && (
+                                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${
+                                                    warn.severity === 'critical'
+                                                        ? 'bg-red-100 text-red-600'
+                                                        : 'bg-amber-100 text-amber-600'
+                                                }`}>
+                                                    {warn.severity}
+                                                </span>
+                                            )}
+                                        </div>
+                                        {warn?.type && <span className="text-[10px] text-amber-500 font-mono mt-1 block">{warn.type}</span>}
+                                        {warn?.details && <p className="text-[11px] text-amber-700 mt-1 m-0">{warn.details}</p>}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            </Modal>
 
             {/* ─── Stamp Detail Modal ─── */}
             <Modal
