@@ -60,7 +60,7 @@ import {
     LoadingOutlined,
     DeleteOutlined,
 } from '@ant-design/icons';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import PDFViewerModal from '../Components/pdf/PDFViewerModal';
 import MyButton from '../Components/Button/MyButton';
 import MyInput from '../Components/Input/MyInput';
@@ -140,6 +140,10 @@ const looksLikeSerialized = (val) => {
 const ProjectDetailsPage = () => {
     const { jobId } = useParams();
     const navigate = useNavigate();
+    const location = useLocation();
+
+    // Warnings passed from NewProjectPage via navigate state (shown once, dismissed by user)
+    const [navWarnings, setNavWarnings] = useState(location.state?.warnings || []);
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
@@ -403,6 +407,60 @@ const ProjectDetailsPage = () => {
     // CARD RENDERERS
     // ════════════════════════════════════════════════════
 
+    // ─── Shared: mismatch / duplicate / not-selected status block ───
+    const renderDocStatusTag = (doc) => {
+        if (doc.amendment_duplicate_skipped) {
+            return (
+                <div className="mt-2">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold uppercase bg-red-600 text-white">
+                        🚫 Duplicate — Skipped
+                    </span>
+                    {doc.amendment_duplicate_notice && (
+                        <div className="mt-1 text-[11px] text-red-500 pl-2 border-l-2 border-red-300">
+                            {doc.amendment_duplicate_notice}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+        if (doc.lc_not_selected) {
+            const ref = doc.lc_not_selected_notice || (doc.not_selected_lc ? `LC: ${doc.not_selected_lc}` : '');
+            return (
+                <div className="mt-2">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold uppercase bg-amber-100 text-amber-800 border border-amber-300">
+                        📋 Not Selected
+                    </span>
+                    {ref && <div className="mt-1 text-[11px] text-amber-700 pl-2 border-l-2 border-amber-300">{ref}</div>}
+                </div>
+            );
+        }
+        if (doc.lc_mismatch || doc.amendment_lc_mismatch) {
+            const notice = doc.amendment_lc_mismatch_notice;
+            const ref = notice
+                || (doc.referenced_lc && doc.expected_lc ? `References LC: ${doc.referenced_lc} — Expected: ${doc.expected_lc}`
+                : doc.referenced_lc ? `References LC: ${doc.referenced_lc}` : '');
+            return (
+                <div className="mt-2">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold uppercase bg-red-50 text-red-700 border border-red-300">
+                        ⚠ Not Related
+                    </span>
+                    {ref && <div className="mt-1 text-[11px] text-red-600 pl-2 border-l-2 border-red-300">{ref}</div>}
+                </div>
+            );
+        }
+        return null;
+    };
+
+    // ─── Shared: copy status tag (all 3 variants) ───
+    const renderCopyTag = (doc) => {
+        const cs = doc.copy_status || doc.data?.copy_status || '';
+        const cl = doc.copy_label || doc.data?.copy_label || '';
+        if (!cs || cs === 'unknown') return null;
+        const color = cs === 'original' ? 'green' : cs === 'non_negotiable_copy' ? 'gold' : cs === 'copy' ? 'blue' : '';
+        const label = cl || cs.replace(/_/g, ' ');
+        return <Tag color={color} className="text-xs font-semibold uppercase">{label}</Tag>;
+    };
+
     // ─── LC Card ───
     const renderLCCard = (doc, index) => {
         const data = doc.data || {};
@@ -422,10 +480,12 @@ const ProjectDetailsPage = () => {
             && typeof value !== 'object' && !looksLikeSerialized(value)
         );
 
+        const lcFlagged = doc.lc_mismatch || doc.amendment_lc_mismatch || doc.amendment_duplicate_skipped || doc.lc_not_selected;
         return (
             <Card
                 key={index}
                 className="mb-4 shadow-md hover:shadow-lg transition-all border-2 border-primary/20 rounded-xl overflow-hidden"
+                style={lcFlagged ? { opacity: 0.8, borderLeftColor: doc.amendment_duplicate_skipped ? '#dc2626' : doc.lc_not_selected ? '#f59e0b' : '#ef4444', borderLeftWidth: 4 } : undefined}
             >
                 {/* Header */}
                 <div className="bg-gradient-to-r from-primary to-primary/80 -mx-6 -mt-6 px-6 py-4 mb-4">
@@ -435,11 +495,7 @@ const ProjectDetailsPage = () => {
                                 <Tag style={{ background: 'rgb(var(--primary-text-color))' }} className="text-primary font-semibold">
                                     {data.document_type || doc.object_type}
                                 </Tag>
-                                {doc.copy_status && doc.copy_status !== 'unknown' && (
-                                    <Tag color={doc.copy_status === 'copy' ? 'orange' : 'green'} className="text-xs">
-                                        {doc.copy_status === 'copy' ? 'Copy' : 'Original'}
-                                    </Tag>
-                                )}
+                                {renderCopyTag(doc)}
                             </div>
                             <Title level={4} className="!text-textPrimary !mb-1">
                                 LC: <HighlightText text={data.DC_Number || 'N/A'} search={categorySearch} />
@@ -447,6 +503,7 @@ const ProjectDetailsPage = () => {
                             <Text className="text-textPrimary/80 text-sm">
                                 Page: {doc.page_reference} • {doc.page_count} page(s)
                             </Text>
+                            {renderDocStatusTag(doc)}
                         </div>
                         <MyButton
                             className="!bg-textPrimary !text-primary hover:!bg-textPrimary/90 !border-0"
@@ -554,11 +611,13 @@ const ProjectDetailsPage = () => {
     // ─── Amendment Card ───
     const renderAmendmentCard = (doc, index) => {
         const data = doc.data || {};
+        const amendFlagged = doc.lc_mismatch || doc.amendment_lc_mismatch || doc.amendment_duplicate_skipped || doc.lc_not_selected;
 
         return (
             <Card
                 key={index}
                 className="mb-4 shadow-md hover:shadow-lg transition-all border-2 border-primary/20 rounded-xl overflow-hidden"
+                style={amendFlagged ? { opacity: 0.8, borderLeftColor: doc.amendment_duplicate_skipped ? '#dc2626' : doc.lc_not_selected ? '#f59e0b' : '#ef4444', borderLeftWidth: 4 } : undefined}
             >
                 <div className="bg-gradient-to-r from-primary to-primary/80 -mx-6 -mt-6 px-6 py-4 mb-4">
                     <div className="flex justify-between items-start">
@@ -567,11 +626,7 @@ const ProjectDetailsPage = () => {
                                 <Tag style={{ background: 'rgb(var(--primary-text-color))' }} className="text-primary font-semibold">
                                     {data.document_type || doc.object_type}
                                 </Tag>
-                                {doc.copy_status && doc.copy_status !== 'unknown' && (
-                                    <Tag color={doc.copy_status === 'copy' ? 'orange' : 'green'} className="text-xs">
-                                        {doc.copy_status === 'copy' ? 'Copy' : 'Original'}
-                                    </Tag>
-                                )}
+                                {renderCopyTag(doc)}
                             </div>
                             <Title level={4} className="!text-textPrimary !mb-1">
                                 Amendment #<HighlightText text={data.Amendment_Number || 'N/A'} search={categorySearch} />
@@ -579,6 +634,7 @@ const ProjectDetailsPage = () => {
                             <Text className="text-textPrimary/80 text-sm">
                                 LC: <HighlightText text={data.DC_Number || 'N/A'} search={categorySearch} /> • Page: {doc.page_reference}
                             </Text>
+                            {renderDocStatusTag(doc)}
                         </div>
                         <MyButton
                             className="!bg-textPrimary !text-primary hover:!bg-textPrimary/90 !border-0"
@@ -730,6 +786,7 @@ const ProjectDetailsPage = () => {
         const copyLabel = doc.copy_label || data.copy_label || '';
         const markingStatus = data.marking_status || doc.marking_status || '';
         const copyReason = doc.copy_reason || data.copy_reason || '';
+        const suppFlagged = doc.lc_mismatch || doc.amendment_lc_mismatch || doc.amendment_duplicate_skipped || doc.lc_not_selected;
 
         // Categorized marks
         const docStamps = data.stamps || doc.stamps || [];
@@ -757,6 +814,7 @@ const ProjectDetailsPage = () => {
             <Card
                 key={index}
                 className="mb-4 shadow-sm hover:shadow-md transition-all border border-primary/20 rounded-lg"
+                style={suppFlagged ? { opacity: 0.8, borderLeftColor: doc.amendment_duplicate_skipped ? '#dc2626' : doc.lc_not_selected ? '#f59e0b' : '#ef4444', borderLeftWidth: 4 } : undefined}
             >
                 <div className="flex justify-between items-start">
                     <div className="flex-1">
@@ -790,6 +848,7 @@ const ProjectDetailsPage = () => {
                                 <HighlightText text={data.text_preview} search={categorySearch} />
                             </Paragraph>
                         )}
+                        {renderDocStatusTag(doc)}
                     </div>
                     <MyButton
                         size="small"
@@ -872,11 +931,13 @@ const ProjectDetailsPage = () => {
     // ─── Unclassified / Alien Doc Card ───
     const renderAlienCard = (doc, index) => {
         const data = doc.data || {};
+        const alienFlagged = doc.lc_mismatch || doc.amendment_lc_mismatch || doc.amendment_duplicate_skipped || doc.lc_not_selected;
 
         return (
             <Card
                 key={index}
                 className="mb-4 shadow-sm hover:shadow-md transition-all border border-gray-300 rounded-lg bg-gray-50"
+                style={alienFlagged ? { opacity: 0.8, borderLeftColor: doc.amendment_duplicate_skipped ? '#dc2626' : doc.lc_not_selected ? '#f59e0b' : '#ef4444', borderLeftWidth: 4 } : undefined}
             >
                 <div className="flex justify-between items-start">
                     <div className="flex-1">
@@ -885,11 +946,7 @@ const ProjectDetailsPage = () => {
                                 {doc.object_type || 'Unclassified'}
                             </Tag>
                             <Text className="text-xs text-gray-500">Page: {doc.page_reference}</Text>
-                            {doc.copy_status && (
-                                <Tag color={doc.copy_status === 'copy' ? 'orange' : 'green'} className="text-xs">
-                                    {doc.copy_status === 'copy' ? 'Copy' : 'Original'}
-                                </Tag>
-                            )}
+                            {renderCopyTag(doc)}
                         </div>
                         <Text className="text-sm text-gray-600 mb-2 block">
                             Source: <HighlightText text={doc.source_file} search={categorySearch} />
@@ -899,6 +956,7 @@ const ProjectDetailsPage = () => {
                                 <HighlightText text={data.text_preview} search={categorySearch} />
                             </Paragraph>
                         )}
+                        {renderDocStatusTag(doc)}
                     </div>
                     <MyButton
                         size="small"
@@ -1365,6 +1423,17 @@ const ProjectDetailsPage = () => {
     const hasErrors = results?.errors && results.errors.length > 0;
     const hasWarnings = results?.warnings && results.warnings.length > 0;
 
+    // Read creation time from localStorage (saved by NewProjectPage on completion)
+    const createTimeSec = (() => {
+        try {
+            const stored = JSON.parse(localStorage.getItem('create_timer') || '{}');
+            return stored[jobId] ?? null;
+        } catch { return null; }
+    })();
+    const fmtTime = (s) => s != null
+        ? (s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`)
+        : null;
+
     return (
         <div className="min-h-screen p-4">
             <div className="max-w-7xl mx-auto">
@@ -1383,7 +1452,15 @@ const ProjectDetailsPage = () => {
                                     <FileSearchOutlined className="text-xl !text-textPrimary" />
                                 </div>
                                 <div>
-                                    <h2 className="font-bold text-xl text-gray-800 m-0">Project Analysis</h2>
+                                    <div className="flex items-center gap-2">
+                                        <h2 className="font-bold text-xl text-gray-800 m-0">Project Analysis</h2>
+                                        {fmtTime(createTimeSec) && (
+                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 border border-primary/20 text-[11px] font-semibold text-primary">
+                                                <ClockCircleOutlined className="text-[10px]" />
+                                                {fmtTime(createTimeSec)}
+                                            </span>
+                                        )}
+                                    </div>
                                     <p className="text-xs text-gray-400 m-0 mt-0.5">
                                         {results?.total_pages || 0} pages processed
                                         {results?.filenames?.length ? ` from ${results.filenames.length} file(s)` : ''}
@@ -1393,7 +1470,7 @@ const ProjectDetailsPage = () => {
 
                             <div className="flex gap-2 flex-wrap">
                                 {/* Warnings / Errors Modal Button */}
-                                {(hasWarnings || hasErrors) && (
+                                {(hasWarnings || hasErrors || navWarnings.length > 0) && (
                                     <button
                                         onClick={() => setWarnModalVisible(true)}
                                         className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
@@ -1404,8 +1481,8 @@ const ProjectDetailsPage = () => {
                                     >
                                         <WarningOutlined />
                                         {hasErrors && `${results.errors.length} Error${results.errors.length > 1 ? 's' : ''}`}
-                                        {hasErrors && hasWarnings && ' · '}
-                                        {hasWarnings && `${results.warnings.length} Warning${results.warnings.length > 1 ? 's' : ''}`}
+                                        {hasErrors && (hasWarnings || navWarnings.length > 0) && ' · '}
+                                        {(hasWarnings || navWarnings.length > 0) && `${(results?.warnings?.length || navWarnings.length)} Warning${(results?.warnings?.length || navWarnings.length) > 1 ? 's' : ''}`}
                                     </button>
                                 )}
 
@@ -1473,6 +1550,46 @@ const ProjectDetailsPage = () => {
                         )}
                     </div>
                 </div>
+
+                {/* ─── Nav Warnings Banner (from processing, shown once) ─── */}
+                {navWarnings.length > 0 && !hasWarnings && (
+                    <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 overflow-hidden">
+                        <div className="flex items-center justify-between px-4 py-2.5 border-b border-amber-200 bg-amber-100/60">
+                            <span className="flex items-center gap-2 text-sm font-semibold text-amber-700">
+                                <WarningOutlined />
+                                {navWarnings.length} Processing Warning{navWarnings.length > 1 ? 's' : ''} Detected
+                            </span>
+                            <button
+                                onClick={() => setNavWarnings([])}
+                                className="text-amber-500 hover:text-amber-700 text-xs font-semibold bg-transparent border-0 cursor-pointer px-2 py-0.5 rounded hover:bg-amber-200 transition-colors"
+                            >
+                                Dismiss
+                            </button>
+                        </div>
+                        <div className="p-3 space-y-2">
+                            {navWarnings.map((warn, i) => (
+                                <div key={i} className="flex items-start gap-2.5 p-2.5 bg-white rounded-lg border border-amber-100">
+                                    <ExclamationCircleOutlined className="text-amber-500 mt-0.5 flex-shrink-0" />
+                                    <div className="flex-1 min-w-0">
+                                        <div className="text-xs font-semibold text-amber-700 mb-0.5">
+                                            {warn.code?.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) || 'Warning'}
+                                        </div>
+                                        <div className="text-xs text-gray-600">{warn.message || JSON.stringify(warn)}</div>
+                                        {warn.details?.length > 0 && (
+                                            <div className="mt-1 space-y-0.5">
+                                                {warn.details.map((d, di) => (
+                                                    <div key={di} className="text-[11px] text-gray-500 pl-2 border-l-2 border-amber-200">
+                                                        {d.message || JSON.stringify(d)}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
 
                 {/* Category Cards */}
                 <div className="mb-4">
@@ -1683,7 +1800,7 @@ const ProjectDetailsPage = () => {
                             <p className="m-0 text-[11px] text-white/70">
                                 {[
                                     hasErrors && `${results.errors.length} error${results.errors.length > 1 ? 's' : ''}`,
-                                    hasWarnings && `${results.warnings.length} warning${results.warnings.length > 1 ? 's' : ''}`,
+                                    (hasWarnings || navWarnings.length > 0) && `${results?.warnings?.length || navWarnings.length} warning${(results?.warnings?.length || navWarnings.length) > 1 ? 's' : ''}`,
                                 ].filter(Boolean).join(' · ')}
                             </p>
                         </div>
@@ -1718,37 +1835,44 @@ const ProjectDetailsPage = () => {
                         </div>
                     )}
 
-                    {/* Warnings */}
-                    {hasWarnings && (
-                        <div>
-                            <h4 className="text-xs font-bold text-amber-600 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                                <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
-                                Warnings ({results.warnings.length})
-                            </h4>
-                            <div className="space-y-2">
-                                {results.warnings.map((warn, i) => (
-                                    <div key={i} className="p-3 bg-amber-50 border-l-4 border-amber-400 rounded-r-lg">
-                                        <div className="flex items-start justify-between gap-2">
-                                            <p className="text-xs text-amber-800 m-0 font-medium flex-1">
-                                                {typeof warn === 'string' ? warn : warn?.message || JSON.stringify(warn)}
-                                            </p>
-                                            {warn?.severity && (
-                                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${
-                                                    warn.severity === 'critical'
-                                                        ? 'bg-red-100 text-red-600'
-                                                        : 'bg-amber-100 text-amber-600'
-                                                }`}>
-                                                    {warn.severity}
-                                                </span>
-                                            )}
+                    {/* Warnings — from API or from navigation state */}
+                    {(() => {
+                        const warnList = hasWarnings ? results.warnings : navWarnings;
+                        if (!warnList.length) return null;
+                        return (
+                            <div>
+                                <h4 className="text-xs font-bold text-amber-600 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                                    <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
+                                    Warnings ({warnList.length})
+                                    {!hasWarnings && <span className="text-[10px] font-normal text-amber-400 normal-case">(from processing)</span>}
+                                </h4>
+                                <div className="space-y-2">
+                                    {warnList.map((warn, i) => (
+                                        <div key={i} className="p-3 bg-amber-50 border-l-4 border-amber-400 rounded-r-lg">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <p className="text-xs text-amber-800 m-0 font-medium flex-1">
+                                                    {typeof warn === 'string' ? warn : warn?.message || JSON.stringify(warn)}
+                                                </p>
+                                                {warn?.severity && (
+                                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${
+                                                        warn.severity === 'critical'
+                                                            ? 'bg-red-100 text-red-600'
+                                                            : 'bg-amber-100 text-amber-600'
+                                                    }`}>
+                                                        {warn.severity}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {warn?.code && <span className="text-[10px] text-amber-500 font-mono mt-1 block">{warn.code}</span>}
+                                            {warn?.details?.length > 0 && warn.details.map((d, di) => (
+                                                <p key={di} className="text-[11px] text-amber-700 mt-1 m-0">{d.message || JSON.stringify(d)}</p>
+                                            ))}
                                         </div>
-                                        {warn?.type && <span className="text-[10px] text-amber-500 font-mono mt-1 block">{warn.type}</span>}
-                                        {warn?.details && <p className="text-[11px] text-amber-700 mt-1 m-0">{warn.details}</p>}
-                                    </div>
-                                ))}
+                                    ))}
+                                </div>
                             </div>
-                        </div>
-                    )}
+                        );
+                    })()}
                 </div>
             </Modal>
 

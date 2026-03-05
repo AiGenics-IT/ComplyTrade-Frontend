@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { Input, Spin, Modal, Tooltip, ConfigProvider } from 'antd';
+import { createPortal } from 'react-dom';
+import { Input, Spin, Modal, ConfigProvider } from 'antd';
 import {
   CloseOutlined,
   SearchOutlined,
@@ -25,7 +26,6 @@ const VesselTracking = ({ autoVesselName }) => {
   const [polling, setPolling] = useState(false);
   const pollRef = useRef(null);
 
-  // Auto-populate from LC data
   useEffect(() => {
     if (autoVesselName && !vessel) {
       setQuery(autoVesselName);
@@ -62,17 +62,12 @@ const VesselTracking = ({ autoVesselName }) => {
           const data = await res.json();
           if (!data.error) setVessel(data);
         }
-      } catch {
-        // ignore polling errors
-      }
+      } catch { /* ignore */ }
     }, 60000);
   };
 
   const stopPolling = () => {
-    if (pollRef.current) {
-      clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
+    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
     setPolling(false);
   };
 
@@ -90,30 +85,36 @@ const VesselTracking = ({ autoVesselName }) => {
     { key: 'eta', label: 'ETA', icon: <ClockCircleOutlined /> },
   ];
 
+  // ── Floating button rendered via portal to escape any parent CSS trapping ──
+  const floatingBtn = createPortal(
+    <button
+      onClick={() => setOpen(true)}
+      title="Vessel Tracking"
+      style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 9999 }}
+      className={`w-11 h-11 rounded-xl border-0 text-white text-base flex items-center justify-center cursor-pointer transition-all duration-300 ease-in-out hover:scale-105 ${
+        vessel
+          ? 'bg-green-600 hover:bg-green-700 shadow-[0_4px_14px_rgba(22,163,74,0.4)]'
+          : 'bg-primary hover:bg-tertiary shadow-[0_4px_14px_rgba(0,149,145,0.35)]'
+      } ${polling ? 'animate-pulse' : ''}`}
+    >
+      <AimOutlined />
+    </button>,
+    document.body
+  );
+
   return (
     <>
-      {/* Floating trigger button */}
-      <Tooltip title="Vessel Tracking" placement="left">
-        <button
-          onClick={() => setOpen(true)}
-          className={`fixed bottom-6 right-6 w-11 h-11 rounded-xl border-0 text-textPrimary text-base flex items-center justify-center cursor-pointer z-40 transition-all duration-300 ease-in-out hover:scale-105 ${
-            vessel
-              ? 'bg-primary hover:bg-tertiary shadow-[0_4px_14px_rgba(22,163,74,0.4)]'
-              : 'bg-primary hover:bg-tertiary shadow-[0_4px_14px_rgba(0,149,145,0.35)]'
-          } ${polling ? 'animate-pulse' : ''}`}
-        >
-          <AimOutlined />
-        </button>
-      </Tooltip>
+      {floatingBtn}
 
       {/* Modal */}
       <ConfigProvider
         theme={{
           components: {
-            Modal: {
+            Input: {
+              activeBorderColor: 'rgb(var(--primary-color))',
+              hoverBorderColor: 'rgb(var(--tertiary-color))',
+              activeShadow: '0 0 0 2px rgba(0,149,145,0.15)',
               colorPrimary: 'rgb(var(--primary-color))',
-              headerBg: 'transparent',
-              titleFontSize: 16,
             },
           },
         }}
@@ -127,13 +128,12 @@ const VesselTracking = ({ autoVesselName }) => {
           width={480}
           title={null}
           closeIcon={null}
-          styles={{
-            body: { padding: 0 },
-            content: { padding: 0, borderRadius: 16, overflow: 'hidden' },
-          }}
+          bodyStyle={{ padding: 0 }}
+          style={{ padding: 0 }}
+          wrapClassName="vessel-tracking-modal"
         >
           {/* Header */}
-          <div className="bg-gradient-to-r from-primary to-tertiary px-5 py-4 flex items-center justify-between">
+          <div className="bg-gradient-to-r from-primary to-tertiary px-5 py-4 flex items-center justify-between rounded-t-lg">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-lg bg-white/20 flex items-center justify-center text-white text-base">
                 <AimOutlined />
@@ -146,7 +146,7 @@ const VesselTracking = ({ autoVesselName }) => {
             <div className="flex items-center gap-2">
               {polling && (
                 <span className="flex items-center gap-1.5 text-[10px] text-white bg-white/15 px-2.5 py-1 rounded-full border border-white/20">
-                  <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse inline-block" />
                   Live
                 </span>
               )}
@@ -163,31 +163,18 @@ const VesselTracking = ({ autoVesselName }) => {
           <div className="p-5">
             {/* Search */}
             <div className="flex gap-2 mb-4">
-              <ConfigProvider
-                theme={{
-                  components: {
-                    Input: {
-                      activeBorderColor: 'rgb(var(--primary-color))',
-                      hoverBorderColor: 'rgb(var(--tertiary-color))',
-                      activeShadow: '0 0 0 2px rgba(var(--primary-color), 0.15)',
-                      colorPrimary: 'rgb(var(--primary-color))',
-                    },
-                  },
-                }}
-              >
-                <Input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onPressEnter={() => searchVessel()}
-                  placeholder="Vessel name (e.g. MV PACIFIC STAR)"
-                  prefix={<SearchOutlined className="text-gray-300" />}
-                  className="flex-1 rounded-lg"
-                />
-              </ConfigProvider>
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onPressEnter={() => searchVessel()}
+                placeholder="Vessel name (e.g. MV PACIFIC STAR)"
+                prefix={<SearchOutlined className="text-gray-300" />}
+                className="flex-1 rounded-lg"
+              />
               <button
                 onClick={() => searchVessel()}
                 disabled={loading || !query.trim()}
-                className="flex items-center gap-1.5 px-4 py-0 bg-primary text-textPrimary border-0 rounded-lg cursor-pointer text-xs font-semibold hover:bg-tertiary transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed drop-shadow-md"
+                className="flex items-center gap-1.5 px-4 bg-primary text-white border-0 rounded-lg cursor-pointer text-xs font-semibold hover:bg-tertiary transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed drop-shadow-md"
               >
                 {loading ? <LoadingOutlined spin /> : <SearchOutlined />}
                 Track
@@ -253,9 +240,7 @@ const VesselTracking = ({ autoVesselName }) => {
                       if (vessel[key] == null) return null;
                       return (
                         <div key={key} className="flex items-center gap-2">
-                          <span className="text-gray-300 text-xs flex-shrink-0">
-                            {icon || <span className="w-3.5 inline-block" />}
-                          </span>
+                          <span className="text-gray-300 text-xs flex-shrink-0">{icon || <span className="w-3.5 inline-block" />}</span>
                           <span className="text-[10px] text-gray-400 font-semibold uppercase min-w-[55px]">{label}</span>
                           <span className={`text-xs text-gray-700 ${mono ? 'font-mono' : ''}`}>
                             {vessel[key]}{suffix || ''}
@@ -285,9 +270,7 @@ const VesselTracking = ({ autoVesselName }) => {
                         {vessel.port_calls.map((p, i) => (
                           <div
                             key={i}
-                            className={`flex items-center justify-between text-[11px] px-3 py-2 ${
-                              i % 2 === 0 ? 'bg-white' : 'bg-gray-50'
-                            } ${i !== vessel.port_calls.length - 1 ? 'border-b border-gray-100' : ''}`}
+                            className={`flex items-center justify-between text-[11px] px-3 py-2 ${i % 2 === 0 ? 'bg-white' : 'bg-gray-50'} ${i !== vessel.port_calls.length - 1 ? 'border-b border-gray-100' : ''}`}
                           >
                             <span className="font-semibold text-primary min-w-[55px]">{p.event || p.type || ''}</span>
                             <span className="flex-1 text-gray-700 px-2">{p.port_name || p.port || ''}</span>

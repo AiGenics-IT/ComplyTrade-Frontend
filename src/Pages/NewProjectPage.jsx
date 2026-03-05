@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Upload, Progress, message, Tooltip } from 'antd';
+import { Upload, Progress, message, Tooltip, Modal } from 'antd';
 import {
     DeleteOutlined,
     CloudUploadOutlined,
@@ -60,10 +60,14 @@ const CreateNewProject = () => {
     const [warnings, setWarnings] = useState([]);
     const [pollError, setPollError] = useState(null);
     const lastLogCountRef = useRef(0);
+    const elapsedRef = useRef(0);
     const [elapsedSeconds, setElapsedSeconds] = useState(0);
     const [timerRunning, setTimerRunning] = useState(false);
     const [finalElapsed, setFinalElapsed] = useState(null);
     const [activeStep, setActiveStep] = useState(0);
+    const [lcOptions, setLcOptions] = useState(null);
+    const [lcModalVisible, setLcModalVisible] = useState(false);
+    const [pollTrigger, setPollTrigger] = useState(0);
     const LOOP_ANIMATION = true;
     const STEP_DELAY = 1500;      // ms between each step filling
     const LOOP_PAUSE = 3000;     // ms pause after all steps before restart
@@ -89,7 +93,10 @@ const CreateNewProject = () => {
 
     useEffect(() => {
         if (!timerRunning) return;
-        const interval = setInterval(() => setElapsedSeconds((p) => p + 1), 1000);
+        const interval = setInterval(() => setElapsedSeconds((p) => {
+            elapsedRef.current = p + 1;
+            return p + 1;
+        }), 1000);
         return () => clearInterval(interval);
     }, [timerRunning]);
 
@@ -127,8 +134,18 @@ const CreateNewProject = () => {
                     setProgress(100);
                     setProgressLabel('summary');
                     setTimerRunning(false);
-                    setFinalElapsed(elapsedSeconds);
-                    navigate(`/projects/${jobId}`);
+                    const finalTime = elapsedRef.current;
+                    setFinalElapsed(finalTime);
+                    // Persist processing time so ProjectDetailsPage can display it
+                    try {
+                        const stored = JSON.parse(localStorage.getItem('create_timer') || '{}');
+                        stored[jobId] = finalTime;
+                        localStorage.setItem('create_timer', JSON.stringify(stored));
+                    } catch { /* ignore quota/parse errors */ }
+                    // Pass any collected warnings so ProjectDetailsPage can show them
+                    navigate(`/projects/${jobId}`, {
+                        state: { warnings: data.warnings?.length ? data.warnings : undefined },
+                    });
                     return; // stop polling
                 } else if (data.status === 'failed') {
                     setTimerRunning(false);
@@ -136,6 +153,11 @@ const CreateNewProject = () => {
                     setProcessing(false);
                     message.error(data.message || 'Processing failed');
                     return; // stop polling
+                } else if (data.status === 'lc_selection_required' && data.lc_options?.length) {
+                    setTimerRunning(false);
+                    setLcOptions(data.lc_options);
+                    setLcModalVisible(true);
+                    return; // pause polling — selectLc will restart it
                 }
             } catch (err) {
                 console.error('Status check failed:', err);
@@ -152,7 +174,7 @@ const CreateNewProject = () => {
             cancelled = true;
             if (timerId) clearTimeout(timerId);
         };
-    }, [jobId, processing]);
+    }, [jobId, processing, pollTrigger]);
 
     const uploadProps = {
         name: 'files',
@@ -211,6 +233,32 @@ const CreateNewProject = () => {
         setElapsedSeconds(0);
         setTimerRunning(false);
         setFinalElapsed(null);
+    };
+
+    const selectLc = async (dcNumber) => {
+        setLcModalVisible(false);
+        setLcOptions(null);
+        setTimerRunning(true);
+        try {
+            const res = await fetch(`${API_BASE}/api/select-lc/${jobId}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ lc_number: dcNumber }),
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                message.error('LC selection failed: ' + (err.error || 'Unknown error'));
+                setProcessing(false);
+                setTimerRunning(false);
+                return;
+            }
+            // Restart the polling effect by bumping the trigger
+            setPollTrigger((t) => t + 1);
+        } catch (err) {
+            message.error('LC selection failed: ' + err.message);
+            setProcessing(false);
+            setTimerRunning(false);
+        }
     };
 
     const fmtSize = (b) => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : (b / 1048576).toFixed(2) + ' MB';
@@ -666,6 +714,74 @@ const CreateNewProject = () => {
             </div>
 
             <HowItWorksModal open={showHowItWorks} onClose={() => setShowHowItWorks(false)} />
+
+            {/* ─── LC Selection Modal ─── */}
+            <Modal
+                open={lcModalVisible}
+                footer={null}
+                closable={false}
+                centered
+                width={700}
+                styles={{ body: { padding: 0 } }}
+            >
+                {/* Amber header */}
+                <div className="px-8 py-6 text-center rounded-t-lg"
+                    style={{ background: 'linear-gradient(135deg, #f59e0b, #d97706)' }}>
+                    <div className="text-3xl mb-2">⚠️</div>
+                    <h2 className="text-white text-xl font-bold m-0 mb-1">Multiple LCs Detected</h2>
+                    <p className="text-white/90 text-sm m-0">
+                        Select the primary LC for Final LC consolidation and verification
+                    </p>
+                </div>
+
+                <div className="px-7 py-5">
+                    <p className="text-gray-500 text-sm mb-5 leading-relaxed">
+                        The uploaded documents contain <strong>multiple different Letters of Credit</strong>.
+                        Select which LC should be used for Final LC consolidation and compliance verification.
+                        Other LCs will remain in the document list but will not be used for verification.
+                    </p>
+
+                    <div className="space-y-3 max-h-[50vh] overflow-y-auto pr-1">
+                        {(lcOptions || []).map((opt) => {
+                            const amt = opt.amount ? `${opt.currency || ''} ${opt.amount}`.trim() : '';
+                            return (
+                                <div
+                                    key={opt.dc_number}
+                                    onClick={() => selectLc(opt.dc_number)}
+                                    className="border-2 border-gray-200 rounded-xl p-4 cursor-pointer transition-all hover:border-amber-400 hover:bg-amber-50 hover:shadow-md group"
+                                >
+                                    <div className="flex items-start justify-between gap-4">
+                                        <div className="flex-1 min-w-0">
+                                            <div className="text-base font-bold text-gray-800 font-mono mb-2">
+                                                {opt.dc_number}
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-gray-600">
+                                                {amt && <div><span className="font-semibold text-gray-400">Amount:</span> {amt}</div>}
+                                                {opt.issuing_bank && <div className="truncate"><span className="font-semibold text-gray-400">Issuing Bank:</span> {opt.issuing_bank}</div>}
+                                                {opt.beneficiary && <div className="truncate"><span className="font-semibold text-gray-400">Beneficiary:</span> {opt.beneficiary}</div>}
+                                                <div><span className="font-semibold text-gray-400">Pages:</span> {opt.page_reference || '?'}</div>
+                                                <div><span className="font-semibold text-gray-400">Amendments:</span> {opt.amendments_count || 0}</div>
+                                                {opt.source_file && (
+                                                    <div className="col-span-2 truncate text-xs text-gray-400">
+                                                        <span className="font-semibold">File:</span> {opt.source_file}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                        <button
+                                            onClick={(e) => { e.stopPropagation(); selectLc(opt.dc_number); }}
+                                            className="flex-shrink-0 px-5 py-2 text-white font-semibold text-sm rounded-lg cursor-pointer border-0 transition-all shadow-sm hover:shadow-md"
+                                            style={{ background: 'linear-gradient(135deg, #f59e0b, #d97706)' }}
+                                        >
+                                            Select
+                                        </button>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            </Modal>
         </div>
     );
 };
