@@ -1,4 +1,5 @@
 import ChecklistPage from "../Pages/CheckListPage";
+import CheckListPage2 from "../Pages/CheckListPage2";
 import ComplianceRulesPage from "../Pages/ComplianceRulesPage";
 import Dashboard from "../Pages/Dashboard";
 import CreateNewProject from "../Pages/NewProjectPage";
@@ -63,7 +64,7 @@ const ROUTES = [
   {
     id: CHECKLIST_PATH,
     path: CHECKLIST_PATH,
-    Component: ChecklistPage,
+    Component: CheckListPage2,
     allowedRoles: [ADMIN_ROLE, USER_ROLE],
   },
   {
